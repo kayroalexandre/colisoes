@@ -1,0 +1,389 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+}
+
+@layer base {
+  /* Base full-viewport em escala de cinza neutra */
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background-color: #0a0a0a;
+    color: #e5e5e5;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible {
+    outline: 2px solid #fcd34d;
+    outline-offset: 2px;
+  }
+}
+
+/* Fica abaixo das utilitárias do Tailwind, que podem sobrescrever estes estilos. */
+@layer components {
+  /* Palco ocupa 100% da janela atrás do HUD flutuante */
+  #canvasContainer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #0a0a0a;
+    z-index: 0;
+    overflow: hidden;
+  }
+
+  /* Canvas principal sem interferência de toque/scroll */
+  #simCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* Superfícies glassmórficas neutras com profundidade sutil e realista */
+  .glass-pill {
+    background: rgba(18, 18, 18, 0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow:
+      0 8px 28px rgba(0, 0, 0, 0.46),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .glass-drawer {
+    background: rgba(15, 15, 15, 0.92);
+    backdrop-filter: blur(26px);
+    -webkit-backdrop-filter: blur(26px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      0 22px 64px rgba(0, 0, 0, 0.68),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  /* Botões com resposta tátil suave */
+  .btn-sim {
+    transition:
+      transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      box-shadow 0.16s ease,
+      color 0.16s ease;
+  }
+  .btn-sim:active {
+    transform: scale(0.95);
+  }
+
+  /* Animação do painel lateral / bottom sheet */
+  #inspectorDrawer {
+    transition:
+      transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.24s ease;
+    will-change: transform, opacity;
+  }
+  /* Mobile: bottom sheet desliza verticalmente */
+  #inspectorDrawer.drawer-closed {
+    transform: translateY(calc(100% + 28px));
+    opacity: 0;
+    pointer-events: none;
+  }
+  #inspectorDrawer.drawer-open {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  /* Desktop: gaveta lateral direita desliza horizontalmente */
+  @media (min-width: 1024px) {
+    #inspectorDrawer.drawer-closed {
+      transform: translateX(calc(100% + 28px));
+    }
+    #inspectorDrawer.drawer-open {
+      transform: translateX(0);
+    }
+  }
+
+  /* Deslocamento suave do HUD ao abrir/fechar o painel no desktop */
+  .hud-shift {
+    transition: padding-right 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .hud-shift-center {
+    transition:
+      left 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.45s ease;
+  }
+  .hud-shift-right {
+    transition: right 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Expansão suave para cima do menu único de controles no canto inferior direito */
+  #controlsMenuStack {
+    transform-origin: bottom right;
+    transition:
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.18s ease;
+    will-change: transform, opacity;
+  }
+  #controlsMenuStack.controls-menu-closed {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+    pointer-events: none;
+  }
+  #controlsMenuStack.controls-menu-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+  #btnControlsFab .fab-icon {
+    transition:
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s ease;
+  }
+  .fab-icon-close,
+  .fab-open .fab-icon-open {
+    opacity: 0;
+    transform: scale(0.75) rotate(45deg);
+  }
+  .fab-open .fab-icon-open {
+    transform: scale(0.75) rotate(-45deg);
+  }
+  .fab-open .fab-icon-close {
+    opacity: 1;
+    transform: none;
+  }
+  #btnControlsFab.fab-open {
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  /* Sliders refinados em base neutra */
+  input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border-radius: 9999px;
+    background: rgba(115, 115, 115, 0.35);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: #e5e5e5;
+    border: 2px solid #0f0f0f;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.6),
+      0 0 0 2px rgba(255, 255, 255, 0.16);
+    transition: transform 0.12s ease;
+  }
+  input[type='range'].accent-neutral-thumb::-webkit-slider-thumb {
+    background: #e5e5e5;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.6),
+      0 0 0 2px rgba(255, 255, 255, 0.22);
+  }
+  input[type='range'].accent-cyan-thumb::-webkit-slider-thumb {
+    background: #38bdf8;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.55),
+      0 0 0 2px rgba(56, 189, 248, 0.26);
+  }
+  input[type='range'].accent-rose-thumb::-webkit-slider-thumb {
+    background: #fb7185;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.55),
+      0 0 0 2px rgba(251, 113, 133, 0.26);
+  }
+  input[type='range']::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: #e5e5e5;
+    border: 2px solid #0f0f0f;
+    cursor: pointer;
+  }
+  input[type='range'].accent-cyan-thumb::-moz-range-thumb {
+    background: #38bdf8;
+  }
+  input[type='range'].accent-rose-thumb::-moz-range-thumb {
+    background: #fb7185;
+  }
+
+  /* Alça de slider maior em telas sensíveis ao toque */
+  @media (pointer: coarse) {
+    input[type='range']::-webkit-slider-thumb {
+      width: 20px;
+      height: 20px;
+    }
+    input[type='range']::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  /* Switch estilizado neutro (âmbar apenas para opções semânticas de POC) */
+  .toggle-switch {
+    position: relative;
+    display: inline-flex;
+    width: 38px;
+    height: 22px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .toggle-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .toggle-track {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: rgba(82, 82, 82, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease;
+  }
+  .toggle-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: #a3a3a3;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    transition:
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.2s ease;
+  }
+  .toggle-switch input:checked + .toggle-track {
+    background: rgba(229, 229, 229, 0.9);
+    border-color: rgba(255, 255, 255, 0.55);
+  }
+  .toggle-switch input:checked + .toggle-track::after {
+    transform: translateX(16px);
+    background: #0a0a0a;
+  }
+  .toggle-switch.amber input:checked + .toggle-track {
+    background: rgba(217, 119, 6, 0.85);
+    border-color: rgba(251, 191, 36, 0.52);
+  }
+  .toggle-switch.amber input:checked + .toggle-track::after {
+    background: #ffffff;
+  }
+
+  /* Accordions (<details>) limpos com animação suave de ícone */
+  details > summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+  details .accordion-chevron {
+    transition: transform 0.2s ease;
+  }
+  details[open] .accordion-chevron {
+    transform: rotate(180deg);
+  }
+
+  /* Scrollbar discreta neutra no painel */
+  .custom-scroll::-webkit-scrollbar {
+    width: 5px;
+  }
+  .custom-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .custom-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 9999px;
+  }
+  .custom-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+  }
+
+  .toggle-switch input:focus-visible + .toggle-track {
+    outline: 2px solid #fcd34d;
+    outline-offset: 2px;
+  }
+
+  /* Abas do painel */
+  .tab-btn {
+    @apply flex flex-col items-center justify-center gap-1 rounded-xl border border-transparent px-1 py-2 text-[10px] font-semibold text-neutral-400 transition-all hover:text-neutral-200;
+  }
+  .tab-btn.tab-active {
+    @apply border-white/22 bg-white/12 text-neutral-100;
+  }
+
+  /* Botões cujo estado selecionado vem de aria-pressed */
+  .preset-btn {
+    @apply w-full rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-left transition-colors hover:bg-white/5;
+  }
+  .preset-btn[aria-pressed='true'] {
+    @apply border-white/35 bg-white/10;
+  }
+  .ts-quick {
+    @apply rounded-lg border border-white/10 bg-white/5 py-1 font-mono text-[10px] text-neutral-400 hover:bg-white/10;
+  }
+  .ts-quick[aria-pressed='true'] {
+    @apply border-white/30 bg-white/15 text-white;
+  }
+  .poc-history-item {
+    @apply flex w-full items-center justify-between rounded-lg border border-transparent bg-black/25 px-2.5 py-1.5 text-left transition-colors hover:bg-white/5;
+  }
+  .poc-history-item[aria-pressed='true'] {
+    @apply border-amber-400/35 bg-white/10;
+  }
+  #btnToggleSound[aria-pressed='false'] {
+    color: var(--color-neutral-500);
+  }
+
+  /* Aviso de erro fatal */
+  #crashOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(8, 8, 8, 0.88);
+  }
+  .crash-card {
+    @apply w-full max-w-md rounded-2xl border border-amber-400/35 bg-neutral-900 p-4 text-sm;
+  }
+  .crash-card strong {
+    @apply text-amber-300;
+  }
+  .crash-card pre {
+    @apply my-3 rounded-xl border border-white/10 bg-black/40 p-2.5 font-mono text-[11px] whitespace-pre-wrap;
+  }
+  .crash-card button {
+    @apply rounded-xl border border-white/15 bg-neutral-800 px-3.5 py-2 text-xs font-semibold;
+  }
+}
