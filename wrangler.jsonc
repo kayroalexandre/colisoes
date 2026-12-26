@@ -1,0 +1,6 @@
+{
+  // Publica o conteúdo de dist/ como site estático no Cloudflare.
+  "name": "colisoes",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+}

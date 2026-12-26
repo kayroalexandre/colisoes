@@ -1,0 +1,3677 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Simulador de Colisões Elásticas — POC</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fontes Inter (UI) e JetBrains Mono (leituras numéricas estáveis) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <!-- Tone.js para síntese acústica física (sem arquivos de áudio externos) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+  <!-- Watchdog independente: detecta falhas de sintaxe, runtime ou canvas vazio -->
+  <script>
+    (function () {
+      'use strict';
+      window.__SIM_ERRORS__ = [];
+      window.__SIM_FRAME_COUNT__ = 0;
+      var watchdogBannerShown = false;
+
+      function showWatchdogBanner(title, detail) {
+        if (watchdogBannerShown) return;
+        watchdogBannerShown = true;
+
+        function mount() {
+          var box = document.createElement('div');
+          box.id = 'simWatchdogOverlay';
+          box.style.cssText =
+            'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;' +
+            'padding:16px;background:rgba(8,8,8,0.88);backdrop-filter:blur(8px);' +
+            'font-family:Inter,system-ui,sans-serif;color:#e5e5e5;';
+
+          var card = document.createElement('div');
+          card.style.cssText =
+            'max-width:460px;width:100%;background:#171717;border:1px solid rgba(251,191,36,0.35);' +
+            'border-radius:16px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,0.7);';
+
+          var h = document.createElement('div');
+          h.style.cssText = 'font-size:13px;font-weight:600;color:#fcd34d;margin-bottom:6px;';
+          h.textContent = title;
+
+          var p = document.createElement('pre');
+          p.style.cssText =
+            'margin:0;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.45;' +
+            'font-family:"JetBrains Mono",ui-monospace,monospace;color:#d4d4d4;' +
+            'background:#0c0c0c;border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:10px;';
+          p.textContent = detail;
+
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Fechar aviso';
+          btn.style.cssText =
+            'margin-top:12px;padding:7px 14px;border-radius:10px;font-size:11px;font-weight:600;' +
+            'background:#262626;color:#f5f5f5;border:1px solid rgba(255,255,255,0.16);cursor:pointer;';
+          btn.addEventListener('click', function () {
+            if (box.parentNode) box.parentNode.removeChild(box);
+          });
+
+          card.appendChild(h);
+          card.appendChild(p);
+          card.appendChild(btn);
+          box.appendChild(card);
+          (document.body || document.documentElement).appendChild(box);
+        }
+
+        if (document.body) mount();
+        else document.addEventListener('DOMContentLoaded', mount);
+      }
+
+      window.__SIM_REPORT_ERROR__ = function (msg) {
+        window.__SIM_ERRORS__.push(String(msg));
+        showWatchdogBanner('Falha detectada na renderização', String(msg));
+      };
+
+      window.addEventListener('error', function (evt) {
+        var loc = evt.lineno ? ' (linha ' + evt.lineno + ':' + (evt.colno || 0) + ')' : '';
+        var msg = (evt.message || 'Erro de script') + loc;
+        window.__SIM_ERRORS__.push(msg);
+        showWatchdogBanner('Erro ao executar o simulador', msg);
+      });
+
+      window.addEventListener('unhandledrejection', function (evt) {
+        var reason = evt.reason && evt.reason.message ? evt.reason.message : String(evt.reason || 'Promise rejeitada');
+        // Ignora avisos de bloqueio automático de áudio do navegador
+        if (/AudioContext|autoplay|not allowed|Tone/i.test(reason)) return;
+        window.__SIM_ERRORS__.push(reason);
+        showWatchdogBanner('Erro assíncrono no simulador', reason);
+      });
+
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var c = document.getElementById('simCanvas');
+          if (!c) {
+            showWatchdogBanner('Canvas ausente', 'O elemento #simCanvas não foi encontrado no DOM.');
+            return;
+          }
+          if (c.width === 0 || c.height === 0) {
+            showWatchdogBanner('Canvas sem dimensões', 'O canvas está com tamanho 0×0 px após o carregamento.');
+            return;
+          }
+          if (window.__SIM_FRAME_COUNT__ === 0) {
+            var extra = window.__SIM_ERRORS__.length
+              ? '\n' + window.__SIM_ERRORS__.join('\n')
+              : '\nO loop de animação não registrou nenhum quadro.';
+            showWatchdogBanner('Renderização não iniciou', extra.trim());
+          }
+        }, 2200);
+      });
+    })();
+  </script>
+
+  <script>
+    // Configuração segura do Tailwind (ignora se a CDN estiver indisponível)
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'system-ui', 'sans-serif'],
+              mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+            },
+            colors: {
+              stage: {
+                bg: '#0a0a0a',
+                surface: '#121212',
+                card: '#171717',
+                border: 'rgba(255, 255, 255, 0.10)',
+              },
+            },
+          },
+        },
+      };
+    }
+  </script>
+
+  <style>
+    /* Base full-viewport em escala de cinza neutra */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #0a0a0a;
+      color: #e5e5e5;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Palco ocupa 100% da janela atrás do HUD flutuante */
+    #canvasContainer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #0a0a0a;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    /* Canvas principal sem interferência de toque/scroll */
+    #simCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Superfícies glassmórficas neutras com profundidade sutil e realista */
+    .glass-pill {
+      background: rgba(18, 18, 18, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .glass-drawer {
+      background: rgba(15, 15, 15, 0.92);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 22px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Botões com resposta tátil suave */
+    .btn-sim {
+      transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 0.16s ease,
+                  border-color 0.16s ease,
+                  box-shadow 0.16s ease,
+                  color 0.16s ease;
+    }
+    .btn-sim:active {
+      transform: scale(0.95);
+    }
+
+    /* Animação do painel lateral / bottom sheet */
+    #inspectorDrawer {
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+      will-change: transform, opacity;
+    }
+    /* Mobile: bottom sheet desliza verticalmente */
+    #inspectorDrawer.drawer-closed {
+      transform: translateY(calc(100% + 28px));
+      opacity: 0;
+      pointer-events: none;
+    }
+    #inspectorDrawer.drawer-open {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    /* Desktop: gaveta lateral direita desliza horizontalmente */
+    @media (min-width: 1024px) {
+      #inspectorDrawer.drawer-closed {
+        transform: translateX(calc(100% + 28px));
+      }
+      #inspectorDrawer.drawer-open {
+        transform: translateX(0);
+      }
+    }
+
+    /* Deslocamento suave do HUD ao abrir/fechar o painel no desktop */
+    .hud-shift {
+      transition: padding-right 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .hud-shift-center {
+      transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+    }
+    .hud-shift-right {
+      transition: right 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Expansão suave para cima do menu único de controles no canto inferior direito */
+    #controlsMenuStack {
+      transform-origin: bottom right;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+      will-change: transform, opacity;
+    }
+    #controlsMenuStack.controls-menu-closed {
+      opacity: 0;
+      transform: translateY(10px) scale(0.95);
+      pointer-events: none;
+    }
+    #controlsMenuStack.controls-menu-open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    #btnControlsFab .fab-icon {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+    }
+
+    /* Sliders refinados em base neutra */
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: rgba(115, 115, 115, 0.35);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #e5e5e5;
+      border: 2px solid #0f0f0f;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.16);
+      transition: transform 0.12s ease;
+    }
+    input[type='range'].accent-neutral-thumb::-webkit-slider-thumb {
+      background: #e5e5e5;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.22);
+    }
+    input[type='range'].accent-cyan-thumb::-webkit-slider-thumb {
+      background: #38bdf8;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.26);
+    }
+    input[type='range'].accent-rose-thumb::-webkit-slider-thumb {
+      background: #fb7185;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(251, 113, 133, 0.26);
+    }
+    input[type='range']::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type='range']::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #e5e5e5;
+      border: 2px solid #0f0f0f;
+      cursor: pointer;
+    }
+    input[type='range'].accent-cyan-thumb::-moz-range-thumb { background: #38bdf8; }
+    input[type='range'].accent-rose-thumb::-moz-range-thumb { background: #fb7185; }
+
+    /* Alça de slider maior em telas sensíveis ao toque */
+    @media (pointer: coarse) {
+      input[type='range']::-webkit-slider-thumb {
+        width: 20px;
+        height: 20px;
+      }
+      input[type='range']::-moz-range-thumb {
+        width: 20px;
+        height: 20px;
+      }
+    }
+
+    /* Switch estilizado neutro (âmbar apenas para opções semânticas de POC) */
+    .toggle-switch {
+      position: relative;
+      display: inline-flex;
+      width: 38px;
+      height: 22px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .toggle-switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: rgba(82, 82, 82, 0.52);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+    .toggle-track::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #a3a3a3;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+    }
+    .toggle-switch input:checked + .toggle-track {
+      background: rgba(229, 229, 229, 0.90);
+      border-color: rgba(255, 255, 255, 0.55);
+    }
+    .toggle-switch input:checked + .toggle-track::after {
+      transform: translateX(16px);
+      background: #0a0a0a;
+    }
+    .toggle-switch.amber input:checked + .toggle-track {
+      background: rgba(217, 119, 6, 0.85);
+      border-color: rgba(251, 191, 36, 0.52);
+    }
+    .toggle-switch.amber input:checked + .toggle-track::after {
+      background: #ffffff;
+    }
+
+    /* Estado ativo das abas em escala de cinza neutra */
+    .tab-btn.tab-active {
+      background-color: rgba(255, 255, 255, 0.12);
+      color: #f5f5f5;
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    /* Accordions (<details>) limpos com animação suave de ícone */
+    details > summary {
+      list-style: none;
+      cursor: pointer;
+    }
+    details > summary::-webkit-details-marker {
+      display: none;
+    }
+    details .accordion-chevron {
+      transition: transform 0.2s ease;
+    }
+    details[open] .accordion-chevron {
+      transform: rotate(180deg);
+    }
+
+    /* Scrollbar discreta neutra no painel */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.30);
+    }
+  </style>
+</head>
+<body>
+  <!-- CAMADA 0: PALCO DA SIMULAÇÃO EM TELA CHEIA -->
+  <div id="canvasContainer">
+    <canvas id="simCanvas" aria-label="Canvas interativo de colisões elásticas entre duas esferas dentro de um círculo"></canvas>
+  </div>
+
+  <!-- CAMADA 1: HUD MINIMALISTA FLUTUANTE -->
+  <div id="hudLayer" class="pointer-events-none fixed inset-0 z-20">
+    <!-- Barra Superior Flexível (evita sobreposição em qualquer largura de tela) -->
+    <div
+      id="topBar"
+      class="pointer-events-none absolute top-0 inset-x-0 flex items-start justify-between gap-2
+             pt-[max(0.65rem,env(safe-area-inset-top))] pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))]
+             sm:pt-4 sm:pl-4 sm:pr-4 hud-shift"
+    >
+      <!-- Identidade + Tempo -->
+      <div class="pointer-events-auto glass-pill rounded-2xl px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-[66vw] sm:max-w-none">
+        <!-- Emblema SVG refinado em base neutra -->
+        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-neutral-900/90 border border-white/15 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <circle cx="16" cy="16" r="13" stroke="rgba(212,212,212,0.45)" stroke-width="1.35" stroke-dasharray="2.5 2.2" />
+            <line x1="9" y1="20" x2="23" y2="12" stroke="#eab308" stroke-width="1.1" stroke-dasharray="1.8 1.6" />
+            <circle cx="11.5" cy="18.6" r="4.4" fill="#38bdf8" />
+            <circle cx="20.1" cy="13.6" r="4.4" fill="#fb7185" />
+            <circle cx="15.8" cy="16.1" r="1.5" fill="#fbbf24" />
+          </svg>
+        </div>
+        <div class="min-w-0 leading-tight">
+          <h1 class="text-[11px] sm:text-sm font-semibold tracking-tight text-neutral-100 truncate">
+            Colisões Elásticas
+          </h1>
+          <div class="mt-0.5 whitespace-nowrap">
+            <span id="timeBadge" class="text-[10px] font-mono text-neutral-400 tabular-nums">t = 0.000 s</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Botão do Painel (somente ícone, sem texto ou indicador) -->
+      <div id="topRightCluster" class="pointer-events-auto flex items-center shrink-0">
+        <button
+          id="btnToggleDrawer"
+          type="button"
+          title="Abrir painel de controles, parâmetros, cálculos e POC"
+          aria-label="Abrir painel"
+          aria-expanded="false"
+          aria-controls="inspectorDrawer"
+          class="btn-sim glass-pill rounded-xl h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center text-neutral-200 hover:text-white hover:border-white/25"
+        >
+          <svg class="w-4 h-4 text-neutral-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Chip Contextual do POC (aparece apenas quando pausado num impacto) -->
+    <button
+      id="pocLiveChip"
+      type="button"
+      class="pointer-events-auto hidden absolute top-[max(4.15rem,calc(env(safe-area-inset-top)+3.65rem))] sm:top-[76px] left-1/2 -translate-x-1/2 max-w-[calc(100vw-24px)] glass-pill rounded-full px-3 sm:px-3.5 py-1.5 items-center gap-2 text-[10px] sm:text-[11px] border-amber-400/30 hover:border-amber-300/50 btn-sim hud-shift-center"
+    >
+      <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.7)] shrink-0"></span>
+      <span id="pocLiveChipText" class="font-mono text-neutral-100 truncate">POC · E1 ↔ E2</span>
+      <span class="text-amber-300/95 font-semibold whitespace-nowrap shrink-0">Ver dados →</span>
+    </button>
+
+    <!-- Dica Efêmera (aparece suavemente no início e desaparece sozinha) -->
+    <div
+      id="dragHint"
+      class="pointer-events-none absolute bottom-[max(0.95rem,env(safe-area-inset-bottom))] sm:bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-8.5rem)] sm:max-w-[calc(100vw-11rem)] px-3 py-1 rounded-full bg-neutral-950/75 border border-white/10 text-[10px] sm:text-[11px] text-neutral-300 backdrop-blur-md text-center leading-snug transition-opacity duration-500 hud-shift-center"
+    >
+      Arraste as esferas ou as pontas dos vetores<span class="hidden sm:inline"> · Pressione <span class="font-mono text-neutral-100">Espaço</span> para pausar</span>
+    </div>
+
+    <!-- Menu Único Expansível de Controles (Canto Inferior Direito) -->
+    <div
+      id="controlsFabWrap"
+      class="pointer-events-auto fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] sm:bottom-4 sm:right-4 flex flex-col items-end hud-shift-right"
+    >
+      <!-- Opções que expandem para cima no mesmo estilo glass-pill -->
+      <div
+        id="controlsMenuStack"
+        aria-label="Controles da simulação"
+        class="controls-menu-closed flex flex-col items-end gap-1.5 mb-2"
+      >
+        <!-- Áudio -->
+        <button
+          id="btnToggleSound"
+          type="button"
+          title="Ativar ou desativar o som das colisões (M)"
+          aria-label="Alternar som"
+          class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 text-[11px] sm:text-xs font-medium text-neutral-200 hover:border-white/25 whitespace-nowrap"
+        >
+          <span id="soundLabel">Som</span>
+          <span id="soundIconWrap" class="flex items-center justify-center w-4 h-4 shrink-0"></span>
+        </button>
+
+        <!-- Velocidade / Escala Temporal (popover abre à esquerda) -->
+        <div class="relative flex items-center justify-end">
+          <div
+            id="speedPopover"
+            class="hidden absolute right-full mr-2 bottom-0 glass-drawer rounded-2xl p-3 w-[192px] sm:w-56 max-w-[calc(100vw-8.5rem)] space-y-2.5"
+          >
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-medium text-neutral-300">Escala temporal</span>
+              <span id="timeScalePopoverVal" class="font-mono font-semibold text-neutral-100">1.0×</span>
+            </div>
+            <input
+              id="sliderTimeScale"
+              type="range"
+              min="0.1"
+              max="3.0"
+              step="0.1"
+              value="1.0"
+              class="accent-neutral-thumb"
+              aria-label="Escala de velocidade do tempo"
+            />
+            <div class="grid grid-cols-4 gap-1">
+              <button data-timescale="0.25" class="ts-quick py-1 rounded-lg text-[10px] font-mono bg-white/5 hover:bg-white/10 text-neutral-400 border border-white/10">0.25×</button>
+              <button data-timescale="0.5" class="ts-quick py-1 rounded-lg text-[10px] font-mono bg-white/5 hover:bg-white/10 text-neutral-400 border border-white/10">0.5×</button>
+              <button data-timescale="1.0" class="ts-quick py-1 rounded-lg text-[10px] font-mono bg-white/15 text-white border border-white/30">1.0×</button>
+              <button data-timescale="2.0" class="ts-quick py-1 rounded-lg text-[10px] font-mono bg-white/5 hover:bg-white/10 text-neutral-400 border border-white/10">2.0×</button>
+            </div>
+          </div>
+
+          <button
+            id="btnSpeedToggle"
+            type="button"
+            title="Ajustar escala temporal"
+            aria-expanded="false"
+            class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 font-mono text-[11px] font-semibold text-neutral-200 hover:border-white/25 whitespace-nowrap"
+          >
+            <span id="timeScaleVal" class="tabular-nums">1.0×</span>
+            <svg class="w-4 h-4 text-neutral-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Limpar rastros -->
+        <button
+          id="btnClearTrails"
+          type="button"
+          title="Limpar rastros e marcas de POC"
+          aria-label="Limpar rastros"
+          class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 text-[11px] sm:text-xs font-medium text-neutral-200 hover:border-white/25 whitespace-nowrap"
+        >
+          <span>Limpar</span>
+          <svg class="w-4 h-4 text-neutral-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <!-- Reiniciar -->
+        <button
+          id="btnReset"
+          type="button"
+          title="Reiniciar cenário atual (R)"
+          aria-label="Reiniciar"
+          class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 text-[11px] sm:text-xs font-medium text-neutral-200 hover:border-white/25 whitespace-nowrap"
+        >
+          <span>Reiniciar</span>
+          <svg class="w-4 h-4 text-neutral-200 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <!-- Avançar 1 passo -->
+        <button
+          id="btnStep"
+          type="button"
+          title="Avançar +1 passo de tempo (1/60 s) [→]"
+          aria-label="Avançar 1 passo"
+          class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 text-[11px] sm:text-xs font-medium text-neutral-200 hover:border-white/25 whitespace-nowrap"
+        >
+          <span>Passo</span>
+          <svg class="w-4 h-4 text-neutral-200 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M6 6l8 6-8 6V6z" fill="currentColor" />
+            <path d="M18 6v12" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <!-- Próximo POC -->
+        <button
+          id="btnNextPOC"
+          type="button"
+          title="Saltar exatamente para o próximo POC (P)"
+          class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 text-[11px] sm:text-xs font-semibold text-neutral-100 border-amber-400/30 hover:border-amber-300/50 whitespace-nowrap"
+        >
+          <span>Próx. POC</span>
+          <svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="3" fill="currentColor" />
+            <path d="M5 12h4m6 0h4M12 5v4m0 6v4" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <!-- Pausar / Continuar -->
+        <button
+          id="btnPlayPause"
+          type="button"
+          title="Executar ou pausar (Espaço)"
+          class="btn-sim glass-pill rounded-xl h-9 sm:h-10 px-3 flex items-center justify-end gap-2 text-[11px] sm:text-xs font-semibold text-neutral-100 hover:border-white/30 whitespace-nowrap"
+        >
+          <span id="playPauseLabel">Pausar</span>
+          <svg id="playIcon" class="w-4 h-4 hidden shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <svg id="pauseIcon" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Botão Principal de Abertura/Fechamento dos Controles -->
+      <button
+        id="btnControlsFab"
+        type="button"
+        title="Abrir controles de pausa, velocidade e áudio"
+        aria-label="Abrir controles"
+        aria-expanded="false"
+        aria-controls="controlsMenuStack"
+        class="btn-sim glass-pill rounded-2xl w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center text-neutral-100 hover:border-white/25 relative"
+      >
+        <svg id="controlsIconOpen" class="fab-icon w-5 h-5 text-neutral-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 7h9m4 0h3M4 12h3m4 0h9M4 17h11m4 0h1" stroke-linecap="round" />
+          <circle cx="15" cy="7" r="2" />
+          <circle cx="9" cy="12" r="2" />
+          <circle cx="17" cy="17" r="2" />
+        </svg>
+        <svg id="controlsIconClose" class="fab-icon w-5 h-5 text-neutral-100 absolute opacity-0 scale-75 rotate-45 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- BACKDROP DO BOTTOM SHEET (SOMENTE MOBILE) -->
+  <div id="drawerBackdrop" class="hidden lg:hidden fixed inset-0 z-30 bg-black/55 backdrop-blur-[2px] transition-opacity"></div>
+
+  <!-- CAMADA 2: PAINEL LATERAL CATEGORIZADO (COLAPSADO POR PADRÃO) -->
+  <aside
+    id="inspectorDrawer"
+    aria-label="Painel de controles, parâmetros, física e POC"
+    class="drawer-closed fixed z-40 glass-drawer flex flex-col overflow-hidden
+           inset-x-2 bottom-2 max-h-[82dvh] rounded-3xl pb-[env(safe-area-inset-bottom)]
+           sm:max-w-[520px] sm:mx-auto
+           lg:mx-0 lg:max-w-none lg:inset-x-auto lg:top-3 lg:right-3 lg:bottom-3 lg:max-h-none lg:w-[364px] xl:w-[392px] lg:pb-0"
+  >
+    <!-- Puxador visual (apenas mobile) -->
+    <div class="lg:hidden flex justify-center pt-2 pb-1">
+      <div class="w-10 h-1 rounded-full bg-white/20"></div>
+    </div>
+
+    <!-- Cabeçalho do Painel -->
+    <div class="px-4 pt-2 lg:pt-4 pb-3 flex items-start justify-between gap-2 border-b border-white/10 shrink-0">
+      <div class="min-w-0">
+        <h2 class="text-sm font-semibold text-neutral-100 tracking-tight">Inspetor &amp; Controles</h2>
+        <p class="text-[11px] text-neutral-400">Sistema isolado · Sem gravidade ou atrito · e = 1</p>
+        <!-- Leitura compacta de conservação mantida dentro do painel -->
+        <button
+          id="btnEnergyChip"
+          type="button"
+          title="Conservação da energia cinética (clique para ver cálculos e leis)"
+          class="btn-sim mt-2 inline-flex items-center gap-1.5 rounded-lg bg-black/35 border border-white/10 px-2.5 py-1 text-[10.5px] font-mono hover:border-white/25"
+        >
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span class="text-neutral-400 font-sans">ΔE<sub>c</sub></span>
+          <span id="headerEnergyErr" class="text-emerald-300 font-semibold tabular-nums">0.00000%</span>
+        </button>
+      </div>
+      <button
+        id="btnCloseDrawer"
+        type="button"
+        title="Fechar painel (Esc)"
+        aria-label="Fechar painel"
+        class="btn-sim w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-neutral-300 hover:text-white shrink-0"
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Navegação Categorizada (5 abas limpas neutras) -->
+    <nav class="grid grid-cols-5 gap-1 p-2 border-b border-white/10 bg-black/25 shrink-0" aria-label="Categorias do painel">
+      <button data-tab="bodies" class="tab-btn tab-active flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-[10px] font-semibold transition-all text-neutral-400 hover:text-neutral-200 border border-transparent">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="9" cy="12" r="4.5" />
+          <circle cx="16.5" cy="12" r="3" />
+        </svg>
+        <span>Corpos</span>
+      </button>
+      <button data-tab="presets" class="tab-btn flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-[10px] font-semibold transition-all text-neutral-400 hover:text-neutral-200 border border-transparent">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+        <span>Cenários</span>
+      </button>
+      <button data-tab="physics" class="tab-btn flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-[10px] font-semibold transition-all text-neutral-400 hover:text-neutral-200 border border-transparent">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 18l4-8 4 5 4-9 4 12" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Física</span>
+      </button>
+      <button data-tab="poc" class="tab-btn flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-[10px] font-semibold transition-all text-neutral-400 hover:text-neutral-200 border border-transparent relative">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 3v4m0 10v4M3 12h4m10 0h4" stroke-linecap="round" />
+        </svg>
+        <span>POC</span>
+      </button>
+      <button data-tab="config" class="tab-btn flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-[10px] font-semibold transition-all text-neutral-400 hover:text-neutral-200 border border-transparent">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span>Config.</span>
+      </button>
+    </nav>
+
+    <!-- Conteúdo Rolável das Categorias -->
+    <div class="flex-1 overflow-y-auto custom-scroll p-3.5 space-y-3">
+      <!-- ABA 1: CORPOS (ARENA + ESFERAS EM ACCORDION) -->
+      <div id="tab-bodies" class="tab-panel space-y-3">
+        <!-- Raio da Arena -->
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="sliderArenaR" class="text-xs font-semibold text-neutral-100">Raio do Círculo Limite (R)</label>
+            <span id="valArenaR" class="font-mono text-xs text-neutral-200 font-semibold tabular-nums">5.00 m</span>
+          </div>
+          <input id="sliderArenaR" type="range" min="3.0" max="8.0" step="0.1" value="5.0" class="accent-neutral-thumb" />
+        </div>
+
+        <!-- Esfera 1 (Accordion) -->
+        <details open class="rounded-2xl bg-[#171717]/90 border border-sky-400/20 overflow-hidden group">
+          <summary class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-200 via-sky-400 to-sky-700 shadow-[0_1px_4px_rgba(0,0,0,0.5)]"></span>
+              <div>
+                <h3 class="text-xs font-semibold text-sky-200">Esfera 1 (Azul)</h3>
+                <p id="e1SummaryMeta" class="text-[10px] font-mono text-neutral-400">m = 2.0 kg · r = 0.325 m</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="e1SpeedBadge" class="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 tabular-nums">0.00 m/s</span>
+              <svg class="accordion-chevron w-4 h-4 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-1 border-t border-white/5 space-y-3">
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-neutral-400">Massa (m₁)</span>
+                <span id="valM1" class="font-mono text-neutral-200 tabular-nums">2.0 kg</span>
+              </div>
+              <input id="sliderM1" type="range" min="0.5" max="20" step="0.5" value="2.0" class="accent-cyan-thumb" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-neutral-400">Raio (r₁)</span>
+                <span id="valR1" class="font-mono text-neutral-200 tabular-nums">0.325 m</span>
+              </div>
+              <input id="sliderR1" type="range" min="0.10" max="0.90" step="0.005" value="0.325" class="accent-cyan-thumb" />
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-0.5">
+              <label class="block">
+                <span class="text-[10px] text-neutral-400 block mb-1">Vel. X (m/s)</span>
+                <input id="inputVx1" type="number" step="0.5" class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-sky-400/70 focus:outline-none" />
+              </label>
+              <label class="block">
+                <span class="text-[10px] text-neutral-400 block mb-1">Vel. Y (m/s)</span>
+                <input id="inputVy1" type="number" step="0.5" class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-sky-400/70 focus:outline-none" />
+              </label>
+            </div>
+            <button id="btnApplyV1" type="button" class="btn-sim w-full py-2 rounded-xl text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/30">
+              Aplicar velocidade em E1
+            </button>
+          </div>
+        </details>
+
+        <!-- Esfera 2 (Accordion) -->
+        <details open class="rounded-2xl bg-[#171717]/90 border border-rose-400/20 overflow-hidden group">
+          <summary class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors">
+            <div class="flex items-center gap-2.5">
+              <span class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-rose-200 via-rose-400 to-rose-700 shadow-[0_1px_4px_rgba(0,0,0,0.5)]"></span>
+              <div>
+                <h3 class="text-xs font-semibold text-rose-200">Esfera 2 (Coral)</h3>
+                <p id="e2SummaryMeta" class="text-[10px] font-mono text-neutral-400">m = 2.0 kg · r = 0.325 m</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="e2SpeedBadge" class="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-200 tabular-nums">0.00 m/s</span>
+              <svg class="accordion-chevron w-4 h-4 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-1 border-t border-white/5 space-y-3">
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-neutral-400">Massa (m₂)</span>
+                <span id="valM2" class="font-mono text-neutral-200 tabular-nums">2.0 kg</span>
+              </div>
+              <input id="sliderM2" type="range" min="0.5" max="20" step="0.5" value="2.0" class="accent-rose-thumb" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-neutral-400">Raio (r₂)</span>
+                <span id="valR2" class="font-mono text-neutral-200 tabular-nums">0.325 m</span>
+              </div>
+              <input id="sliderR2" type="range" min="0.10" max="0.90" step="0.005" value="0.325" class="accent-rose-thumb" />
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-0.5">
+              <label class="block">
+                <span class="text-[10px] text-neutral-400 block mb-1">Vel. X (m/s)</span>
+                <input id="inputVx2" type="number" step="0.5" class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-rose-400/70 focus:outline-none" />
+              </label>
+              <label class="block">
+                <span class="text-[10px] text-neutral-400 block mb-1">Vel. Y (m/s)</span>
+                <input id="inputVy2" type="number" step="0.5" class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-rose-400/70 focus:outline-none" />
+              </label>
+            </div>
+            <button id="btnApplyV2" type="button" class="btn-sim w-full py-2 rounded-xl text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/30">
+              Aplicar velocidade em E2
+            </button>
+          </div>
+        </details>
+
+        <p class="text-[11px] text-neutral-400 leading-relaxed px-1.5">
+          Nota física: como o sistema não possui atrito nem gravidade, a energia cinética total e o momento angular em relação ao centro do círculo permanecem constantes.
+        </p>
+      </div>
+
+      <!-- ABA 2: CENÁRIOS PRONTOS -->
+      <div id="tab-presets" class="tab-panel hidden space-y-3">
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-neutral-100">Cenários Pré-configurados</h3>
+            <button
+              id="btnRandom"
+              type="button"
+              class="btn-sim text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-neutral-200 border border-white/15"
+            >
+              Aleatório
+            </button>
+          </div>
+
+          <div class="space-y-2">
+            <button data-preset="oblique" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.05] text-left transition-colors">
+              <div class="text-xs font-semibold text-neutral-100">Colisão Oblíqua</div>
+              <div class="text-[10px] text-neutral-400 mt-0.5">Troca parcial de momento com ângulo não-nulo no POC</div>
+            </button>
+            <button data-preset="headon" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.05] text-left transition-colors">
+              <div class="text-xs font-semibold text-neutral-100">Frontal (m₁ = m₂)</div>
+              <div class="text-[10px] text-neutral-400 mt-0.5">As esferas trocam integralmente suas velocidades</div>
+            </button>
+            <button data-preset="heavyLight" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.05] text-left transition-colors">
+              <div class="text-xs font-semibold text-neutral-100">Massa 10:1</div>
+              <div class="text-[10px] text-neutral-400 mt-0.5">Esfera pesada (10 kg) praticamente inabalável vs leve (1 kg)</div>
+            </button>
+            <button data-preset="grazing" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.05] text-left transition-colors">
+              <div class="text-xs font-semibold text-neutral-100">Tangencial (Raspão)</div>
+              <div class="text-[10px] text-neutral-400 mt-0.5">Grande componente v<sub>t</sub> preservada e leve desvio normal</div>
+            </button>
+            <button data-preset="symmetric" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-black/25 hover:bg-white/[0.05] text-left transition-colors">
+              <div class="text-xs font-semibold text-neutral-100">Dança Simétrica (Múltiplos POCs)</div>
+              <div class="text-[10px] text-neutral-400 mt-0.5">Trajetória periódica de momento angular nulo</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-1.5">
+          <h3 class="text-xs font-semibold text-neutral-200">Manipulação Direta no Palco</h3>
+          <ul class="text-[11px] text-neutral-400 space-y-1.5 leading-relaxed">
+            <li>• <strong class="text-neutral-200">Arraste uma esfera</strong> para reposicioná-la dentro do círculo sem sobreposição.</li>
+            <li>• <strong class="text-neutral-200">Arraste a ponta do vetor</strong> para mirar e ajustar a velocidade — uma prévia pontilhada mostra o próximo POC.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ABA 3: FÍSICA, INVARIANTES E EQUAÇÕES -->
+      <div id="tab-physics" class="tab-panel hidden space-y-3">
+        <!-- Invariantes de Conservação -->
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-neutral-100">Invariantes do Sistema</h3>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-300">e = 1.00</span>
+          </div>
+
+          <div class="space-y-2 font-mono text-xs">
+            <div class="p-2.5 rounded-xl bg-black/35 border border-white/10 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[10px] font-sans text-neutral-400">Energia Cinética Total (E<sub>c</sub>)</div>
+                <div id="telKE" class="text-sm font-semibold text-neutral-100 tabular-nums">0.0000 J</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] font-sans text-neutral-400">Desvio relativo</div>
+                <div id="telKEErr" class="text-xs font-semibold text-emerald-400 tabular-nums">0.000000%</div>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-xl bg-black/35 border border-white/10 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[10px] font-sans text-neutral-400">Momento Angular (L<sub>z</sub>)</div>
+                <div id="telLz" class="text-sm font-semibold text-neutral-100 tabular-nums">0.0000 kg·m²/s</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] font-sans text-neutral-400">Desvio relativo</div>
+                <div id="telLzErr" class="text-xs font-semibold text-emerald-400 tabular-nums">0.000000%</div>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-xl bg-black/35 border border-white/10">
+              <div class="text-[10px] font-sans text-neutral-400 mb-0.5">Momento Linear Instantâneo (P = m₁v₁ + m₂v₂)</div>
+              <div id="telMomentum" class="text-xs text-neutral-200 tabular-nums">(0.00, 0.00) kg·m/s</div>
+              <div class="text-[10px] font-sans text-neutral-500 mt-1">
+                Conservado em colisões E1↔E2; varia nas batidas com a parede rígida.
+              </div>
+            </div>
+          </div>
+
+          <!-- Contadores (cor usada para identificar cada tipo de evento) -->
+          <div class="grid grid-cols-3 gap-2 pt-1 text-center font-mono">
+            <div class="rounded-xl bg-black/30 border border-white/10 py-2">
+              <div id="countSS" class="text-sm font-bold text-amber-300 tabular-nums">0</div>
+              <div class="text-[10px] font-sans text-neutral-400">E1 ↔ E2</div>
+            </div>
+            <div class="rounded-xl bg-black/30 border border-white/10 py-2">
+              <div id="countW1" class="text-sm font-bold text-sky-300 tabular-nums">0</div>
+              <div class="text-[10px] font-sans text-neutral-400">E1 ↔ Parede</div>
+            </div>
+            <div class="rounded-xl bg-black/30 border border-white/10 py-2">
+              <div id="countW2" class="text-sm font-bold text-rose-300 tabular-nums">0</div>
+              <div class="text-[10px] font-sans text-neutral-400">E2 ↔ Parede</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modelo Matemático Real (guardado em accordion) -->
+        <details class="rounded-2xl bg-[#171717]/90 border border-white/10 overflow-hidden">
+          <summary class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors">
+            <span class="text-xs font-semibold text-neutral-200">Modelo Matemático Real (Equações)</span>
+            <svg class="accordion-chevron w-4 h-4 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-1 border-t border-white/5 space-y-2.5 text-[11px] text-neutral-300 leading-relaxed">
+            <div>
+              <span class="font-semibold text-amber-300">1. Tempo exato até o POC (CCD):</span>
+              <p class="font-mono text-[10px] bg-black/45 p-2.5 rounded-xl mt-1 border border-white/10 text-neutral-200">
+                ‖Δp + t·Δv‖² = (r₁ + r₂)²<br />
+                a·t² + 2b·t + c = 0 (raiz de Citardauq sem cancelamento)
+              </p>
+            </div>
+            <div>
+              <span class="font-semibold text-neutral-100">2. Desvio Esfera ↔ Esfera (n̂ pelo POC):</span>
+              <p class="font-mono text-[10px] bg-black/45 p-2.5 rounded-xl mt-1 border border-white/10 text-neutral-200">
+                n̂ = (p₂ − p₁) / ‖p₂ − p₁‖<br />
+                μ = (m₁·m₂) / (m₁ + m₂) &nbsp;|&nbsp; J = −2·μ·(Δv·n̂)<br />
+                v₁′ = v₁ − (J/m₁)·n̂ &nbsp;|&nbsp; v₂′ = v₂ + (J/m₂)·n̂
+              </p>
+              <p class="text-[10px] text-neutral-400 mt-1">
+                A componente tangencial (v<sub>t</sub>) permanece idêntica; apenas a normal (v<sub>n</sub>) troca momento.
+              </p>
+            </div>
+            <div>
+              <span class="font-semibold text-neutral-100">3. Reflexão na Parede Circular:</span>
+              <p class="font-mono text-[10px] bg-black/45 p-2.5 rounded-xl mt-1 border border-white/10 text-neutral-200">
+                n̂ = p / ‖p‖ &nbsp;&nbsp;|&nbsp;&nbsp; v′ = v − 2·(v·n̂)·n̂
+              </p>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- ABA 4: INSPETOR DO POC -->
+      <div id="tab-poc" class="tab-panel hidden space-y-3">
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold text-amber-300/95">POC Selecionado</h3>
+            <button
+              id="btnCopyPOC"
+              type="button"
+              class="btn-sim text-[10px] px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-neutral-200 font-semibold"
+            >
+              Copiar dados
+            </button>
+          </div>
+
+          <div id="pocEmptyMsg" class="text-xs text-neutral-400 py-5 text-center leading-relaxed">
+            Aguardando a primeira colisão…<br />
+            Use <strong class="text-amber-300">Próx. POC</strong> no menu de controles para inspecionar uma agora.
+          </div>
+
+          <div id="pocDetails" class="hidden space-y-2.5 font-mono text-[11px]">
+            <div class="flex justify-between items-center pb-2 border-b border-white/10">
+              <span id="pocType" class="font-sans font-semibold text-neutral-100">Esfera 1 ↔ Esfera 2</span>
+              <span id="pocTime" class="text-amber-300 tabular-nums">t = 0.000 s</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                <div class="text-[10px] font-sans text-neutral-400">Coordenada POC</div>
+                <div id="pocCoord" class="text-neutral-100 tabular-nums mt-0.5">(0.00, 0.00) m</div>
+              </div>
+              <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                <div class="text-[10px] font-sans text-neutral-400">Normal Unitária n̂</div>
+                <div id="pocNormal" class="text-amber-200 tabular-nums mt-0.5">(0.00, 0.00)</div>
+              </div>
+              <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                <div class="text-[10px] font-sans text-neutral-400">Impulso |J|</div>
+                <div id="pocImpulse" class="text-emerald-300 tabular-nums mt-0.5">0.000 N·s</div>
+              </div>
+              <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                <div class="text-[10px] font-sans text-neutral-400">Ângulo c/ Normal</div>
+                <div id="pocAngle" class="text-neutral-100 tabular-nums mt-0.5">0.0°</div>
+              </div>
+            </div>
+
+            <div id="pocBreakdown" class="rounded-xl bg-black/45 p-2.5 border border-white/10 space-y-1.5 text-[10px] leading-relaxed"></div>
+          </div>
+        </div>
+
+        <!-- Histórico recente clicável em accordion -->
+        <details class="rounded-2xl bg-[#171717]/90 border border-white/10 overflow-hidden">
+          <summary class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors">
+            <span class="text-xs font-semibold text-neutral-200">Histórico de POCs (<span id="pocHistoryCount">0</span>)</span>
+            <svg class="accordion-chevron w-4 h-4 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </summary>
+          <div id="pocHistoryList" class="px-2.5 pb-2.5 pt-1 border-t border-white/5 space-y-1 max-h-48 overflow-y-auto custom-scroll text-[11px] font-mono">
+            <div class="text-neutral-500 text-center py-2 font-sans text-[11px]">Nenhum evento registrado ainda.</div>
+          </div>
+        </details>
+      </div>
+
+      <!-- ABA 5: CONFIGURAÇÕES (VISUAL, PAUSA NO POC, ÁUDIO & ATALHOS) -->
+      <div id="tab-config" class="tab-panel hidden space-y-3">
+        <!-- Camadas Visuais -->
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
+          <h3 class="text-xs font-semibold text-neutral-200">Camadas Visuais</h3>
+
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-medium text-neutral-100">Vetores de Velocidade (v⃗)</div>
+              <div class="text-[10px] text-neutral-400">Direção, módulo e alça de arraste</div>
+            </div>
+            <label class="toggle-switch">
+              <input id="chkVectors" type="checkbox" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
+            <div>
+              <div class="text-xs font-medium text-neutral-100">Eixos do POC (n̂ e t̂)</div>
+              <div class="text-[10px] text-neutral-400">Reta normal, tangente e ângulo reto</div>
+            </div>
+            <label class="toggle-switch amber">
+              <input id="chkPOCAxes" type="checkbox" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
+            <div>
+              <div class="text-xs font-medium text-neutral-100">Vetores Fantasmas</div>
+              <div class="text-[10px] text-neutral-400">Velocidade antes vs depois do desvio</div>
+            </div>
+            <label class="toggle-switch amber">
+              <input id="chkGhosts" type="checkbox" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
+            <div>
+              <div class="text-xs font-medium text-neutral-100">Marcas Suaves de Toque</div>
+              <div class="text-[10px] text-neutral-400">Orbes desfocados sem borda (somem após 3 s)</div>
+            </div>
+            <label class="toggle-switch amber">
+              <input id="chkPOCHistory" type="checkbox" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="border-t border-white/5 pt-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-medium text-neutral-100">Trajetória (Rastro)</div>
+                <div class="text-[10px] text-neutral-400">Fita luminosa entre impactos</div>
+              </div>
+              <label class="toggle-switch">
+                <input id="chkTrails" type="checkbox" checked />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+            <div class="pl-0.5">
+              <div class="flex justify-between text-[10px] mb-1">
+                <span class="text-neutral-400">Comprimento do rastro</span>
+                <span id="valTrailLen" class="font-mono text-neutral-200 tabular-nums">140 vértices</span>
+              </div>
+              <input id="sliderTrailLen" type="range" min="15" max="400" step="15" value="140" class="accent-neutral-thumb" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
+            <div>
+              <div class="text-xs font-medium text-neutral-100">Grade Cartesiana e Medidas</div>
+              <div class="text-[10px] text-neutral-400">Escala em metros e anéis de referência</div>
+            </div>
+            <label class="toggle-switch">
+              <input id="chkGrid" type="checkbox" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Áudio Acústico -->
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-neutral-200">Áudio das Colisões</h3>
+            <button
+              id="btnTestSound"
+              type="button"
+              class="btn-sim text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-neutral-200"
+            >
+              Testar som
+            </button>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-neutral-400">Volume geral</span>
+              <span id="valVolume" class="font-mono text-neutral-200 tabular-nums">75%</span>
+            </div>
+            <input id="sliderVolume" type="range" min="0" max="100" step="5" value="75" class="accent-neutral-thumb" />
+          </div>
+          <p class="text-[10px] text-neutral-400 leading-relaxed">
+            Síntese em tempo real (Tone.js) modulada pela massa e pelo impulso de cada colisão.
+          </p>
+        </div>
+
+        <!-- Pausa Automática no POC -->
+        <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-semibold text-amber-300/95">Pausar automaticamente no POC</div>
+              <div class="text-[10px] text-neutral-400">Congela no exato instante da colisão</div>
+            </div>
+            <label class="toggle-switch amber">
+              <input id="chkPauseOnPOC" type="checkbox" />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
+            <div>
+              <div class="text-xs font-medium text-neutral-200">Apenas colisões E1 ↔ E2</div>
+              <div class="text-[10px] text-neutral-400">Ignora a parede ao pausar automaticamente</div>
+            </div>
+            <label class="toggle-switch amber">
+              <input id="chkPauseOnlySS" type="checkbox" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Atalhos de Teclado (guardado em accordion) -->
+        <details class="rounded-2xl bg-[#171717]/90 border border-white/10 overflow-hidden">
+          <summary class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors">
+            <span class="text-xs font-semibold text-neutral-200">Atalhos de Teclado</span>
+            <svg class="accordion-chevron w-4 h-4 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-1 border-t border-white/5">
+            <ul class="space-y-1.5 font-mono text-[10px] text-neutral-300">
+              <li class="flex justify-between"><span>Iniciar / Pausar</span><kbd class="px-1.5 py-0.5 rounded bg-black/45 border border-white/15">Espaço</kbd></li>
+              <li class="flex justify-between"><span>Saltar para Próximo POC</span><kbd class="px-1.5 py-0.5 rounded bg-black/45 border border-white/15">P</kbd></li>
+              <li class="flex justify-between"><span>Avançar 1 passo (+1/60 s)</span><kbd class="px-1.5 py-0.5 rounded bg-black/45 border border-white/15">→</kbd></li>
+              <li class="flex justify-between"><span>Reiniciar cenário</span><kbd class="px-1.5 py-0.5 rounded bg-black/45 border border-white/15">R</kbd></li>
+              <li class="flex justify-between"><span>Ligar / Desligar som</span><kbd class="px-1.5 py-0.5 rounded bg-black/45 border border-white/15">M</kbd></li>
+              <li class="flex justify-between"><span>Fechar painel / popover</span><kbd class="px-1.5 py-0.5 rounded bg-black/45 border border-white/15">Esc</kbd></li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Toast Discreto de Notificação (substitui alert/confirm) -->
+  <div
+    id="toast"
+    class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl glass-drawer border-white/20 text-xs font-medium text-neutral-100 pointer-events-none whitespace-nowrap"
+  ></div>
+
+  <script>
+    /**
+     * =========================================================================
+     * SIMULADOR DE COLISÕES ELÁSTICAS — ARQUITETURA STUDIO + CCD EXATO
+     * =========================================================================
+     * 1) Física isolada rigorosa:
+     *    - g = 0, atrito = 0, restituição e = 1.
+     *    - Detecção Contínua de Colisão (CCD) por equações quadráticas com
+     *      formulação livre de cancelamento catastrófico (Citardauq).
+     *    - Conservação de Energia Cinética e Momento Angular em precisão IEEE 754.
+     * 2) Interface neutra em escala de cinza com painel lateral categorizado
+     *    recolhido por padrão e menu único expansível no canto inferior direito.
+     * 3) Marcas de toque discretas: minúsculos orbes desfocados sem contorno
+     *    que permanecem sutis por 3 s e depois desaparecem lentamente até sumir,
+     *    cada um seguindo o tempo do seu próprio toque.
+     * 4) Renderização óptica em canvas offscreen + áudio físico via Tone.js
+     *    com fallback silencioso seguro e watchdog independente.
+     */
+
+    (() => {
+      'use strict';
+
+      // Tolerâncias numéricas para precisão IEEE 754
+      const EPS_DIST = 1e-10;
+      const EPS_VEL = 1e-12;
+      const EPS_TIME = 1e-12;
+      const MAX_EVENTS_PER_STEP = 128;
+      const VECTOR_DRAW_SCALE = 0.42; // escala visual do vetor (m / (m/s))
+
+      // Duração independente de cada orbe desfocado de toque (em segundos)
+      const ORB_FADE_IN = 0.10;
+      const ORB_HOLD_DURATION = 3.0; // permanece visível de forma sutil por 3 s
+      const ORB_FADE_OUT_DURATION = 2.5; // desaparece lentamente até sumir por completo
+      const ORB_TOTAL_LIFE = ORB_HOLD_DURATION + ORB_FADE_OUT_DURATION;
+      const MAX_IMPACT_ORBS = 80;
+
+      // -----------------------------------------------------------------------
+      // REFERÊNCIAS DO DOM
+      // -----------------------------------------------------------------------
+      const canvas = document.getElementById('simCanvas');
+      const ctx = canvas.getContext('2d');
+      const canvasContainer = document.getElementById('canvasContainer');
+
+      const ui = {
+        timeBadge: document.getElementById('timeBadge'),
+        headerEnergyErr: document.getElementById('headerEnergyErr'),
+        btnEnergyChip: document.getElementById('btnEnergyChip'),
+        btnToggleSound: document.getElementById('btnToggleSound'),
+        soundIconWrap: document.getElementById('soundIconWrap'),
+        soundLabel: document.getElementById('soundLabel'),
+        btnToggleDrawer: document.getElementById('btnToggleDrawer'),
+        btnCloseDrawer: document.getElementById('btnCloseDrawer'),
+        inspectorDrawer: document.getElementById('inspectorDrawer'),
+        drawerBackdrop: document.getElementById('drawerBackdrop'),
+        topBar: document.getElementById('topBar'),
+        topRightCluster: document.getElementById('topRightCluster'),
+        controlsFabWrap: document.getElementById('controlsFabWrap'),
+        btnControlsFab: document.getElementById('btnControlsFab'),
+        controlsMenuStack: document.getElementById('controlsMenuStack'),
+        controlsIconOpen: document.getElementById('controlsIconOpen'),
+        controlsIconClose: document.getElementById('controlsIconClose'),
+        hudLayer: document.getElementById('hudLayer'),
+        pocLiveChip: document.getElementById('pocLiveChip'),
+        pocLiveChipText: document.getElementById('pocLiveChipText'),
+        dragHint: document.getElementById('dragHint'),
+        btnPlayPause: document.getElementById('btnPlayPause'),
+        playIcon: document.getElementById('playIcon'),
+        pauseIcon: document.getElementById('pauseIcon'),
+        playPauseLabel: document.getElementById('playPauseLabel'),
+        btnNextPOC: document.getElementById('btnNextPOC'),
+        btnStep: document.getElementById('btnStep'),
+        btnReset: document.getElementById('btnReset'),
+        btnClearTrails: document.getElementById('btnClearTrails'),
+        btnSpeedToggle: document.getElementById('btnSpeedToggle'),
+        speedPopover: document.getElementById('speedPopover'),
+        sliderTimeScale: document.getElementById('sliderTimeScale'),
+        timeScaleVal: document.getElementById('timeScaleVal'),
+        timeScalePopoverVal: document.getElementById('timeScalePopoverVal'),
+        btnRandom: document.getElementById('btnRandom'),
+        sliderArenaR: document.getElementById('sliderArenaR'),
+        valArenaR: document.getElementById('valArenaR'),
+        sliderM1: document.getElementById('sliderM1'),
+        valM1: document.getElementById('valM1'),
+        sliderR1: document.getElementById('sliderR1'),
+        valR1: document.getElementById('valR1'),
+        inputVx1: document.getElementById('inputVx1'),
+        inputVy1: document.getElementById('inputVy1'),
+        btnApplyV1: document.getElementById('btnApplyV1'),
+        e1SpeedBadge: document.getElementById('e1SpeedBadge'),
+        e1SummaryMeta: document.getElementById('e1SummaryMeta'),
+        sliderM2: document.getElementById('sliderM2'),
+        valM2: document.getElementById('valM2'),
+        sliderR2: document.getElementById('sliderR2'),
+        valR2: document.getElementById('valR2'),
+        inputVx2: document.getElementById('inputVx2'),
+        inputVy2: document.getElementById('inputVy2'),
+        btnApplyV2: document.getElementById('btnApplyV2'),
+        e2SpeedBadge: document.getElementById('e2SpeedBadge'),
+        e2SummaryMeta: document.getElementById('e2SummaryMeta'),
+        telKE: document.getElementById('telKE'),
+        telKEErr: document.getElementById('telKEErr'),
+        telLz: document.getElementById('telLz'),
+        telLzErr: document.getElementById('telLzErr'),
+        telMomentum: document.getElementById('telMomentum'),
+        countSS: document.getElementById('countSS'),
+        countW1: document.getElementById('countW1'),
+        countW2: document.getElementById('countW2'),
+        pocEmptyMsg: document.getElementById('pocEmptyMsg'),
+        pocDetails: document.getElementById('pocDetails'),
+        pocType: document.getElementById('pocType'),
+        pocTime: document.getElementById('pocTime'),
+        pocCoord: document.getElementById('pocCoord'),
+        pocNormal: document.getElementById('pocNormal'),
+        pocImpulse: document.getElementById('pocImpulse'),
+        pocAngle: document.getElementById('pocAngle'),
+        pocBreakdown: document.getElementById('pocBreakdown'),
+        pocHistoryCount: document.getElementById('pocHistoryCount'),
+        pocHistoryList: document.getElementById('pocHistoryList'),
+        btnCopyPOC: document.getElementById('btnCopyPOC'),
+        chkVectors: document.getElementById('chkVectors'),
+        chkPOCAxes: document.getElementById('chkPOCAxes'),
+        chkGhosts: document.getElementById('chkGhosts'),
+        chkPOCHistory: document.getElementById('chkPOCHistory'),
+        chkTrails: document.getElementById('chkTrails'),
+        sliderTrailLen: document.getElementById('sliderTrailLen'),
+        valTrailLen: document.getElementById('valTrailLen'),
+        chkGrid: document.getElementById('chkGrid'),
+        chkPauseOnPOC: document.getElementById('chkPauseOnPOC'),
+        chkPauseOnlySS: document.getElementById('chkPauseOnlySS'),
+        sliderVolume: document.getElementById('sliderVolume'),
+        valVolume: document.getElementById('valVolume'),
+        btnTestSound: document.getElementById('btnTestSound'),
+        toast: document.getElementById('toast'),
+      };
+
+      // -----------------------------------------------------------------------
+      // CENÁRIOS PRÉ-CONFIGURADOS
+      // -----------------------------------------------------------------------
+      const PRESETS = {
+        oblique: {
+          name: 'Colisão Oblíqua',
+          arenaR: 5.0,
+          s1: { x: -2.2, y: -0.35, vx: 3.8, vy: 1.15, m: 2.0, r: 0.325 },
+          s2: { x: 1.65, y: 0.9, vx: -2.1, vy: -1.4, m: 2.0, r: 0.325 },
+        },
+        headon: {
+          name: 'Frontal (m₁ = m₂)',
+          arenaR: 5.0,
+          s1: { x: -2.4, y: 0.0, vx: 4.2, vy: 0.0, m: 3.0, r: 0.35 },
+          s2: { x: 2.2, y: 0.0, vx: -1.5, vy: 0.0, m: 3.0, r: 0.35 },
+        },
+        heavyLight: {
+          name: 'Massa 10:1',
+          arenaR: 5.0,
+          s1: { x: -1.8, y: 0.25, vx: 2.4, vy: 0.6, m: 10.0, r: 0.525 },
+          s2: { x: 2.2, y: 0.95, vx: -3.2, vy: -1.0, m: 1.0, r: 0.21 },
+        },
+        grazing: {
+          name: 'Tangencial (Raspão)',
+          arenaR: 5.0,
+          s1: { x: -2.4, y: -0.31, vx: 3.6, vy: 0.0, m: 2.5, r: 0.325 },
+          s2: { x: 2.0, y: 0.26, vx: -3.0, vy: 0.0, m: 2.5, r: 0.325 },
+        },
+        symmetric: {
+          name: 'Dança Simétrica',
+          arenaR: 5.0,
+          s1: { x: -2.6, y: 0.0, vx: 0.0, vy: 3.6, m: 2.0, r: 0.3 },
+          s2: { x: 2.6, y: 0.0, vx: 0.0, vy: -3.6, m: 2.0, r: 0.3 },
+        },
+      };
+
+      // -----------------------------------------------------------------------
+      // ESTADO DA SIMULAÇÃO, ÁUDIO E RENDERIZAÇÃO
+      // -----------------------------------------------------------------------
+      let currentPresetKey = 'oblique';
+      let arenaRadius = 5.0;
+      let simTime = 0;
+      let running = true;
+      let timeScale = 1.0;
+
+      let spheres = [
+        { ...PRESETS.oblique.s1, label: '1' },
+        { ...PRESETS.oblique.s2, label: '2' },
+      ];
+      let refKE = 0;
+      let refLz = 0;
+      let counts = { ss: 0, w1: 0, w2: 0 };
+
+      let trails = [[], []];
+      let maxTrailLen = 140;
+
+      let lastPOC = null;
+      let selectedPOC = null;
+      let pocHistory = [];
+      const MAX_POC_HISTORY = 24;
+
+      // Efeitos visuais estritamente decorativos (sem interferir na física)
+      let impactOrbs = []; // orbes desfocados sem contorno com tempo próprio
+      let sparks = [];
+      let sphereFlash = [0, 0];
+
+      // Câmera responsiva
+      let canvasWidth = 800;
+      let canvasHeight = 600;
+      let currentDpr = 1;
+      let viewScale = 55;
+      let topHudInset = 68;
+      let bottomHudInset = 34;
+      let currentOffsetX = 0;
+      let targetOffsetX = 0;
+      let drawerOpen = false;
+      let controlsMenuOpen = false;
+      let dragState = null;
+      let hoverState = null;
+
+      // Controle de loop e UI
+      let lastFrameTimestamp = null;
+      let lastUIUpdate = 0;
+      let appInitialized = false;
+      let toastTimer = null;
+      let hintTimer = null;
+      let runtimeErrorReported = false;
+
+      // Cache offscreen da câmara circular e grade (estabilidade e nitidez)
+      const arenaCache = {
+        canvas: document.createElement('canvas'),
+        key: '',
+        pad: 0,
+        side: 0,
+      };
+
+      // Estado do motor acústico (Tone.js)
+      let soundEnabled = true;
+      let masterVolume = 0.75;
+      let audioReady = false;
+      let masterGain = null;
+      let wallSynth = null;
+      let sphereSynth = null;
+      let lastToneTime = 0;
+      let lastSoundWallMs = 0;
+      let lastSoundSSMs = 0;
+
+      // -----------------------------------------------------------------------
+      // MOTOR DE ÁUDIO ACÚSTICO (TONE.JS COM FALLBACK SEGURO)
+      // -----------------------------------------------------------------------
+      function volumeToDb(vol) {
+        if (vol <= 0.001) return -60;
+        return Math.max(-48, Math.min(0, 20 * Math.log10(vol)));
+      }
+
+      function initAudioNodes() {
+        if (audioReady || typeof Tone === 'undefined') return;
+        try {
+          masterGain = new Tone.Volume(volumeToDb(masterVolume)).toDestination();
+
+          // Toque metálico/grafite discreto para contato na parede circular
+          wallSynth = new Tone.MembraneSynth({
+            pitchDecay: 0.015,
+            octaves: 2.2,
+            oscillator: { type: 'sine' },
+            envelope: { attack: 0.002, decay: 0.085, sustain: 0, release: 0.05 },
+          }).connect(masterGain);
+
+          // Ressonância vítrea suave para colisão esfera ↔ esfera
+          sphereSynth = new Tone.Synth({
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.0015, decay: 0.13, sustain: 0, release: 0.08 },
+          }).connect(masterGain);
+
+          audioReady = true;
+        } catch (err) {
+          audioReady = false;
+        }
+      }
+
+      async function unlockAudioIfNeeded() {
+        if (typeof Tone === 'undefined') return;
+        try {
+          if (Tone.context && Tone.context.state !== 'running') {
+            await Tone.start();
+          }
+          initAudioNodes();
+        } catch (err) {
+          // Navegador pode bloquear áudio até novo gesto explícito; falha silenciosa
+        }
+      }
+
+      function updateSoundButtonUI() {
+        if (soundEnabled) {
+          ui.soundLabel.textContent = 'Som';
+          ui.soundIconWrap.innerHTML =
+            '<svg class="w-4 h-4 text-neutral-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />' +
+            '<path d="M15.54 8.46a5 5 0 0 1 0 7.07" />' +
+            '<path d="M19.07 4.93a10 10 0 0 1 0 14.14" />' +
+            '</svg>';
+          ui.btnToggleSound.classList.remove('text-neutral-500');
+          ui.btnToggleSound.classList.add('text-neutral-200');
+        } else {
+          ui.soundLabel.textContent = 'Mudo';
+          ui.soundIconWrap.innerHTML =
+            '<svg class="w-4 h-4 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />' +
+            '<line x1="23" y1="9" x2="17" y2="15" />' +
+            '<line x1="17" y1="9" x2="23" y2="15" />' +
+            '</svg>';
+          ui.btnToggleSound.classList.remove('text-neutral-200');
+          ui.btnToggleSound.classList.add('text-neutral-500');
+        }
+      }
+
+      function toggleSound() {
+        soundEnabled = !soundEnabled;
+        if (soundEnabled) unlockAudioIfNeeded();
+        updateSoundButtonUI();
+        showToast(soundEnabled ? 'Som ativado' : 'Som silenciado');
+      }
+
+      function playCollisionSound(kind, impulse, radius) {
+        if (!soundEnabled || masterVolume <= 0.001 || !audioReady) return;
+        if (typeof Tone === 'undefined' || !Tone.context || Tone.context.state !== 'running') return;
+
+        const nowMs = performance.now();
+        if (kind === 'wall' && nowMs - lastSoundWallMs < 32) return;
+        if (kind === 'ss' && nowMs - lastSoundSSMs < 32) return;
+
+        try {
+          const safeTime = Math.max(Tone.now(), lastToneTime + 0.006);
+          lastToneTime = safeTime;
+          const vel = Math.max(0.08, Math.min(0.85, 0.10 + impulse / 28));
+          // Referência calibrada para os raios reduzidos (0.10–0.90 m)
+          const rNorm = Math.max(0.10, Math.min(0.90, radius || 0.325));
+          const sizeFactor = (0.90 - rNorm) / 0.80; // menor esfera = timbre mais agudo
+
+          if (kind === 'wall' && wallSynth) {
+            lastSoundWallMs = nowMs;
+            const freq = 140 + sizeFactor * 165;
+            wallSynth.triggerAttackRelease(freq, '32n', safeTime, vel * 0.72);
+          } else if (kind === 'ss' && sphereSynth) {
+            lastSoundSSMs = nowMs;
+            const freq = 390 + sizeFactor * 360;
+            sphereSynth.triggerAttackRelease(freq, '16n', safeTime, vel * 0.82);
+          }
+        } catch (err) {
+          // Evita qualquer interrupção da simulação por erro de agendamento de áudio
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // UTILITÁRIOS DE INTERFACE (TOAST, DICA, ABAS, PAINEL E MENU ÚNICO)
+      // -----------------------------------------------------------------------
+      function showToast(message) {
+        ui.toast.textContent = message;
+        ui.toast.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          ui.toast.classList.add('hidden');
+        }, 2100);
+      }
+
+      function hideDragHint() {
+        if (hintTimer) {
+          clearTimeout(hintTimer);
+          hintTimer = null;
+        }
+        ui.dragHint.style.opacity = '0';
+      }
+
+      function scheduleDragHintFade() {
+        if (hintTimer) clearTimeout(hintTimer);
+        ui.dragHint.style.opacity = '1';
+        hintTimer = setTimeout(() => {
+          ui.dragHint.style.opacity = '0';
+        }, 5500);
+      }
+
+      function activateTab(tabKey) {
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.classList.toggle('tab-active', btn.dataset.tab === tabKey);
+        });
+        document.querySelectorAll('.tab-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.id !== `tab-${tabKey}`);
+        });
+      }
+
+      function setControlsMenuOpen(open) {
+        controlsMenuOpen = Boolean(open);
+        ui.controlsMenuStack.classList.toggle('controls-menu-open', controlsMenuOpen);
+        ui.controlsMenuStack.classList.toggle('controls-menu-closed', !controlsMenuOpen);
+        ui.btnControlsFab.setAttribute('aria-expanded', String(controlsMenuOpen));
+        ui.btnControlsFab.setAttribute('aria-label', controlsMenuOpen ? 'Fechar controles' : 'Abrir controles');
+        ui.btnControlsFab.classList.toggle('border-white/25', controlsMenuOpen);
+
+        ui.controlsIconOpen.classList.toggle('opacity-0', controlsMenuOpen);
+        ui.controlsIconOpen.classList.toggle('scale-75', controlsMenuOpen);
+        ui.controlsIconOpen.classList.toggle('-rotate-45', controlsMenuOpen);
+        ui.controlsIconClose.classList.toggle('opacity-0', !controlsMenuOpen);
+        ui.controlsIconClose.classList.toggle('scale-75', !controlsMenuOpen);
+        ui.controlsIconClose.classList.toggle('rotate-45', !controlsMenuOpen);
+
+        if (!controlsMenuOpen) {
+          ui.speedPopover.classList.add('hidden');
+          ui.btnSpeedToggle.setAttribute('aria-expanded', 'false');
+        }
+      }
+
+      function setDrawerOpen(open, tabKey = null) {
+        drawerOpen = Boolean(open);
+        ui.inspectorDrawer.classList.toggle('drawer-open', drawerOpen);
+        ui.inspectorDrawer.classList.toggle('drawer-closed', !drawerOpen);
+        ui.btnToggleDrawer.setAttribute('aria-expanded', String(drawerOpen));
+        ui.drawerBackdrop.classList.toggle('hidden', !drawerOpen);
+
+        if (drawerOpen && tabKey) {
+          activateTab(tabKey);
+        }
+        if (drawerOpen) {
+          setControlsMenuOpen(false);
+        }
+
+        resizeCanvas();
+      }
+
+      function getDesktopDrawerReserve() {
+        const w = ui.inspectorDrawer.offsetWidth || (window.innerWidth >= 1280 ? 392 : 364);
+        return w + 16;
+      }
+
+      function updateLayoutOffsets() {
+        const isDesktop = window.innerWidth >= 1024;
+        const reserve = drawerOpen && isDesktop ? getDesktopDrawerReserve() : 0;
+
+        targetOffsetX = -reserve * 0.5;
+        ui.topBar.style.paddingRight = reserve > 0 ? `${reserve + 8}px` : '';
+        ui.controlsFabWrap.style.right = reserve > 0 ? `${reserve + 8}px` : '';
+        ui.btnToggleDrawer.classList.toggle('lg:hidden', drawerOpen && isDesktop);
+
+        // Centraliza o chip POC e a dica na área livre do palco
+        const centerExpr = reserve > 0 ? `calc(50% - ${reserve * 0.5}px)` : '50%';
+        ui.pocLiveChip.style.left = centerExpr;
+        ui.dragHint.style.left = centerExpr;
+      }
+
+      // -----------------------------------------------------------------------
+      // INVARIANTES DE CONSERVAÇÃO (ENERGIA E MOMENTOS)
+      // -----------------------------------------------------------------------
+      function computeKineticEnergy() {
+        let total = 0;
+        for (const s of spheres) {
+          total += 0.5 * s.m * (s.vx * s.vx + s.vy * s.vy);
+        }
+        return total;
+      }
+
+      function computeAngularMomentum() {
+        let total = 0;
+        for (const s of spheres) {
+          total += s.m * (s.x * s.vy - s.y * s.vx);
+        }
+        return total;
+      }
+
+      function computeLinearMomentum() {
+        let px = 0;
+        let py = 0;
+        for (const s of spheres) {
+          px += s.m * s.vx;
+          py += s.m * s.vy;
+        }
+        return { px, py };
+      }
+
+      function resetConservationBaseline() {
+        refKE = computeKineticEnergy();
+        refLz = computeAngularMomentum();
+      }
+
+      // -----------------------------------------------------------------------
+      // SOLVER ANALÍTICO DE COLISÃO CONTÍNUA (CCD) — ALTA ESTABILIDADE NUMÉRICA
+      // -----------------------------------------------------------------------
+
+      /**
+       * Tempo exato até a esfera `s` tocar a parede circular de raio `arenaRadius`.
+       * Equação: ‖p + t·v‖² = (R - r)²  →  a·t² + 2b·t + c = 0
+       * Usa fórmula de Citardauq para eliminar cancelamento catastrófico.
+       */
+      function timeToWallCollision(s) {
+        const dMax = arenaRadius - s.r;
+        const a = s.vx * s.vx + s.vy * s.vy;
+        if (a < 1e-16) return Infinity;
+
+        const b = s.x * s.vx + s.y * s.vy;
+        const c = s.x * s.x + s.y * s.y - dMax * dMax;
+
+        // Já no limite (ou leve deriva numérica): resolve imediatamente se sai
+        if (c >= -EPS_DIST) {
+          return b > EPS_VEL ? 0 : Infinity;
+        }
+
+        const disc = b * b - a * c;
+        if (disc < 0) return 0;
+        const sqrtDisc = Math.sqrt(disc);
+
+        let t;
+        if (b >= 0) {
+          const denom = b + sqrtDisc;
+          t = denom > 1e-16 ? (-c) / denom : 0;
+        } else {
+          t = (-b + sqrtDisc) / a;
+        }
+
+        return t >= -EPS_TIME ? Math.max(0, t) : Infinity;
+      }
+
+      /**
+       * Tempo exato até as esferas `s1` e `s2` se tocarem.
+       * Equação: ‖Δp + t·Δv‖² = (r1 + r2)²
+       */
+      function timeToSphereCollision(s1, s2) {
+        const dx = s2.x - s1.x;
+        const dy = s2.y - s1.y;
+        const dvx = s2.vx - s1.vx;
+        const dvy = s2.vy - s1.vy;
+
+        const a = dvx * dvx + dvy * dvy;
+        if (a < 1e-16) return Infinity;
+
+        const b = dx * dvx + dy * dvy;
+        if (b >= -EPS_VEL) return Infinity; // estão se afastando
+
+        const minDist = s1.r + s2.r;
+        const c = dx * dx + dy * dy - minDist * minDist;
+        if (c <= EPS_DIST) return 0;
+
+        const disc = b * b - a * c;
+        if (disc < 0) return Infinity;
+
+        // Numericamente estável pois c >= 0 e -b > 0
+        const t = c / (-b + Math.sqrt(disc));
+        return t >= 0 ? t : Infinity;
+      }
+
+      function findNextEvent() {
+        const tW1 = timeToWallCollision(spheres[0]);
+        const tW2 = timeToWallCollision(spheres[1]);
+        const tSS = timeToSphereCollision(spheres[0], spheres[1]);
+
+        let type = 'none';
+        let t = Infinity;
+        if (tSS < t) { t = tSS; type = 'ss'; }
+        if (tW1 < t) { t = tW1; type = 'w1'; }
+        if (tW2 < t) { t = tW2; type = 'w2'; }
+        return { type, t };
+      }
+
+      // -----------------------------------------------------------------------
+      // RESOLUÇÃO EXATA NO POC + ORBES DESFOCADOS SUTIS
+      // -----------------------------------------------------------------------
+      function advancePositions(dt) {
+        if (dt <= 0) return;
+        for (const s of spheres) {
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+        }
+      }
+
+      function pushTrailPoint(idx) {
+        const s = spheres[idx];
+        const tr = trails[idx];
+        if (tr.length > 0) {
+          const last = tr[tr.length - 1];
+          if ((s.x - last.x) ** 2 + (s.y - last.y) ** 2 < 1e-6) return;
+        }
+        tr.push({ x: s.x, y: s.y });
+        if (tr.length > maxTrailLen) tr.splice(0, tr.length - maxTrailLen);
+      }
+
+      function spawnImpactOrb(type, px, py, colorRgb, impulseMag, bornAt) {
+        impactOrbs.push({
+          type,
+          x: px,
+          y: py,
+          color: colorRgb,
+          bornAt,
+          radiusScale: Math.min(1.22, 0.86 + impulseMag / 30),
+        });
+        if (impactOrbs.length > MAX_IMPACT_ORBS) impactOrbs.shift();
+      }
+
+      function spawnSparks(px, py, tx, ty, color, count, speedScale) {
+        for (let i = 0; i < count; i++) {
+          const spread = (Math.random() - 0.5) * 1.8;
+          const side = Math.random() > 0.5 ? 1 : -1;
+          const spd = (0.30 + Math.random() * 0.65) * speedScale;
+          const nx = -ty;
+          const ny = tx;
+          sparks.push({
+            x: px,
+            y: py,
+            vx: (tx * side + nx * spread * 0.30) * spd,
+            vy: (ty * side + ny * spread * 0.30) * spd,
+            life: 0,
+            maxLife: 0.16 + Math.random() * 0.14,
+            size: 0.65 + Math.random() * 0.75,
+            color,
+          });
+        }
+      }
+
+      function recordPOC(data) {
+        lastPOC = data;
+        selectedPOC = data;
+        pocHistory.push(data);
+        if (pocHistory.length > MAX_POC_HISTORY) pocHistory.shift();
+        renderPOCInspector();
+        renderPOCHistoryList();
+        if (!running) showPOCLiveChip();
+      }
+
+      function showPOCLiveChip() {
+        if (!lastPOC) {
+          ui.pocLiveChip.classList.add('hidden');
+          ui.pocLiveChip.classList.remove('flex');
+          return;
+        }
+        const shortType = lastPOC.type === 'ss' ? 'E1 ↔ E2' : lastPOC.type === 'w1' ? 'E1 ↔ Parede' : 'E2 ↔ Parede';
+        ui.pocLiveChipText.textContent = `POC · ${shortType} · |J| = ${lastPOC.impulse.toFixed(2)} N·s`;
+        ui.pocLiveChip.classList.remove('hidden');
+        ui.pocLiveChip.classList.add('flex');
+      }
+
+      function hidePOCLiveChip() {
+        ui.pocLiveChip.classList.add('hidden');
+        ui.pocLiveChip.classList.remove('flex');
+      }
+
+      function resolveWallCollision(idx) {
+        const s = spheres[idx];
+        const dist = Math.hypot(s.x, s.y);
+        if (dist < 1e-14) return;
+
+        const nx = s.x / dist;
+        const ny = s.y / dist;
+        const tx = -ny;
+        const ty = nx;
+
+        const dMax = arenaRadius - s.r;
+        // Projeta estritamente na superfície interna para impedir qualquer escape
+        if (dist > dMax) {
+          s.x = nx * dMax;
+          s.y = ny * dMax;
+        }
+
+        const vBefore = { vx: s.vx, vy: s.vy };
+        const vnBefore = vBefore.vx * nx + vBefore.vy * ny;
+        const vtBefore = vBefore.vx * tx + vBefore.vy * ty;
+        if (vnBefore <= EPS_VEL) return;
+
+        // Reflexão perfeitamente elástica (e = 1): v' = v - 2(v·n̂)n̂
+        s.vx = vBefore.vx - 2 * vnBefore * nx;
+        s.vy = vBefore.vy - 2 * vnBefore * ny;
+
+        const vnAfter = s.vx * nx + s.vy * ny;
+        const vtAfter = s.vx * tx + s.vy * ty;
+        const impulseMag = 2 * s.m * vnBefore;
+        const speedBefore = Math.hypot(vBefore.vx, vBefore.vy);
+        const angleRad = speedBefore > 1e-12 ? Math.acos(Math.min(1, Math.abs(vnBefore) / speedBefore)) : 0;
+
+        if (idx === 0) counts.w1++;
+        else counts.w2++;
+        pushTrailPoint(idx);
+
+        const pocX = nx * arenaRadius;
+        const pocY = ny * arenaRadius;
+        const now = performance.now();
+        sphereFlash[idx] = now;
+
+        const colRgb = idx === 0 ? '56, 189, 248' : '251, 113, 133';
+        spawnImpactOrb(idx === 0 ? 'w1' : 'w2', pocX, pocY, colRgb, impulseMag, now);
+        spawnSparks(pocX, pocY, tx, ty, `rgba(${colRgb}, 1)`, 2, Math.min(0.95, 0.42 + impulseMag / 24));
+
+        recordPOC({
+          id: pocHistory.length + 1,
+          type: idx === 0 ? 'w1' : 'w2',
+          label: idx === 0 ? 'Esfera 1 ↔ Parede Circular' : 'Esfera 2 ↔ Parede Circular',
+          time: simTime,
+          x: pocX,
+          y: pocY,
+          nx,
+          ny,
+          tx,
+          ty,
+          impulse: impulseMag,
+          angleDeg: (angleRad * 180) / Math.PI,
+          sphereCenter1: { x: s.x, y: s.y },
+          sphereCenter2: null,
+          v1Before: vBefore,
+          v1After: { vx: s.vx, vy: s.vy },
+          v1nBefore: vnBefore,
+          v1nAfter: vnAfter,
+          v1tBefore: vtBefore,
+          v1tAfter: vtAfter,
+          v2Before: null,
+          v2After: null,
+          createdAt: now,
+          bornAt: now,
+        });
+
+        playCollisionSound('wall', impulseMag, s.r);
+      }
+
+      function resolveSphereCollision() {
+        const s1 = spheres[0];
+        const s2 = spheres[1];
+        const dx = s2.x - s1.x;
+        const dy = s2.y - s1.y;
+        const dist = Math.hypot(dx, dy);
+
+        const nx = dist > 1e-14 ? dx / dist : 1;
+        const ny = dist > 1e-14 ? dy / dist : 0;
+        const tx = -ny;
+        const ty = nx;
+
+        const minDist = s1.r + s2.r;
+        // Separação posicional mínima ponderada pelo inverso da massa (preserva CM e Lz)
+        if (dist < minDist) {
+          const overlap = minDist - dist;
+          const totalM = s1.m + s2.m;
+          s1.x -= nx * overlap * (s2.m / totalM);
+          s1.y -= ny * overlap * (s2.m / totalM);
+          s2.x += nx * overlap * (s1.m / totalM);
+          s2.y += ny * overlap * (s1.m / totalM);
+        }
+
+        const v1Before = { vx: s1.vx, vy: s1.vy };
+        const v2Before = { vx: s2.vx, vy: s2.vy };
+
+        const v1n = v1Before.vx * nx + v1Before.vy * ny;
+        const v1t = v1Before.vx * tx + v1Before.vy * ty;
+        const v2n = v2Before.vx * nx + v2Before.vy * ny;
+        const v2t = v2Before.vx * tx + v2Before.vy * ty;
+
+        const vRelN = v2n - v1n;
+        if (vRelN >= -EPS_VEL) return;
+
+        // Massa reduzida μ para cálculo estável do impulso elástico (e = 1)
+        const reducedMass = (s1.m * s2.m) / (s1.m + s2.m);
+        const j = -2 * reducedMass * vRelN;
+
+        s1.vx = v1Before.vx - (j / s1.m) * nx;
+        s1.vy = v1Before.vy - (j / s1.m) * ny;
+        s2.vx = v2Before.vx + (j / s2.m) * nx;
+        s2.vy = v2Before.vy + (j / s2.m) * ny;
+
+        const v1nAfter = s1.vx * nx + s1.vy * ny;
+        const v1tAfter = s1.vx * tx + s1.vy * ty;
+        const v2nAfter = s2.vx * nx + s2.vy * ny;
+        const v2tAfter = s2.vx * tx + s2.vy * ty;
+
+        const relSpeed = Math.hypot(v2Before.vx - v1Before.vx, v2Before.vy - v1Before.vy);
+        const angleRad = relSpeed > 1e-12 ? Math.acos(Math.min(1, Math.abs(vRelN) / relSpeed)) : 0;
+
+        const pocX = s1.x + nx * s1.r;
+        const pocY = s1.y + ny * s1.r;
+        const now = performance.now();
+        sphereFlash[0] = now;
+        sphereFlash[1] = now;
+
+        counts.ss++;
+        pushTrailPoint(0);
+        pushTrailPoint(1);
+        spawnImpactOrb('ss', pocX, pocY, '251, 191, 36', Math.abs(j), now);
+        spawnSparks(pocX, pocY, tx, ty, 'rgba(251, 191, 36, 1)', 3, Math.min(1.05, 0.48 + Math.abs(j) / 24));
+
+        recordPOC({
+          id: pocHistory.length + 1,
+          type: 'ss',
+          label: 'Esfera 1 ↔ Esfera 2',
+          time: simTime,
+          x: pocX,
+          y: pocY,
+          nx,
+          ny,
+          tx,
+          ty,
+          impulse: Math.abs(j),
+          angleDeg: (angleRad * 180) / Math.PI,
+          sphereCenter1: { x: s1.x, y: s1.y },
+          sphereCenter2: { x: s2.x, y: s2.y },
+          v1Before,
+          v1After: { vx: s1.vx, vy: s1.vy },
+          v1nBefore: v1n,
+          v1nAfter,
+          v1tBefore: v1t,
+          v1tAfter,
+          v2Before,
+          v2After: { vx: s2.vx, vy: s2.vy },
+          v2nBefore: v2n,
+          v2nAfter,
+          v2tBefore: v2t,
+          v2tAfter,
+          createdAt: now,
+          bornAt: now,
+        });
+
+        playCollisionSound('ss', Math.abs(j), Math.min(s1.r, s2.r));
+      }
+
+      function enforceGeometricConstraints() {
+        const s1 = spheres[0];
+        const s2 = spheres[1];
+        let dx = s2.x - s1.x;
+        let dy = s2.y - s1.y;
+        let dist = Math.hypot(dx, dy);
+        const minDist = s1.r + s2.r;
+        if (dist < minDist) {
+          if (dist < 1e-9) { dx = 1; dy = 0; dist = 1; }
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const push = (minDist - dist) * 0.5 + 1e-4;
+          s1.x -= nx * push;
+          s1.y -= ny * push;
+          s2.x += nx * push;
+          s2.y += ny * push;
+        }
+        for (const s of spheres) {
+          const dMax = Math.max(0.05, arenaRadius - s.r);
+          const d = Math.hypot(s.x, s.y);
+          if (d > dMax - 1e-4) {
+            const nx = d > 1e-9 ? s.x / d : 1;
+            const ny = d > 1e-9 ? s.y / d : 0;
+            s.x = nx * (dMax - 1e-4);
+            s.y = ny * (dMax - 1e-4);
+          }
+        }
+      }
+
+      function stepSimulation(dt) {
+        let remaining = dt;
+        let iterations = 0;
+        const pauseOnPOC = ui.chkPauseOnPOC.checked;
+        const onlySS = ui.chkPauseOnlySS.checked;
+
+        while (remaining > EPS_TIME && iterations < MAX_EVENTS_PER_STEP) {
+          const next = findNextEvent();
+          if (next.type !== 'none' && next.t <= remaining) {
+            advancePositions(next.t);
+            simTime += next.t;
+            remaining -= next.t;
+
+            if (next.type === 'ss') resolveSphereCollision();
+            else if (next.type === 'w1') resolveWallCollision(0);
+            else if (next.type === 'w2') resolveWallCollision(1);
+
+            if (pauseOnPOC && (!onlySS || next.type === 'ss')) {
+              setRunning(false);
+              showPOCLiveChip();
+              showToast('Pausado no POC: ' + (next.type === 'ss' ? 'E1 ↔ E2' : next.type === 'w1' ? 'E1 ↔ Parede' : 'E2 ↔ Parede'));
+              break;
+            }
+          } else {
+            advancePositions(remaining);
+            simTime += remaining;
+            remaining = 0;
+          }
+          iterations++;
+        }
+
+        pushTrailPoint(0);
+        pushTrailPoint(1);
+      }
+
+      function jumpToNextPOC() {
+        unlockAudioIfNeeded();
+        const next = findNextEvent();
+        if (next.type === 'none' || !Number.isFinite(next.t)) {
+          showToast('As duas esferas estão paradas — defina uma velocidade!');
+          return;
+        }
+        if (next.t > 120) {
+          showToast('Próximo POC muito distante (>120 s). Aumente as velocidades.');
+          return;
+        }
+
+        setRunning(false);
+        advancePositions(next.t);
+        simTime += next.t;
+        if (next.type === 'ss') resolveSphereCollision();
+        else if (next.type === 'w1') resolveWallCollision(0);
+        else if (next.type === 'w2') resolveWallCollision(1);
+
+        updateUI(true);
+        draw();
+        showToast(`Salto exato de +${next.t.toFixed(3)} s até o POC`);
+      }
+
+      // -----------------------------------------------------------------------
+      // CENÁRIOS
+      // -----------------------------------------------------------------------
+      function loadPreset(key) {
+        const p = PRESETS[key];
+        if (!p) return;
+        currentPresetKey = key;
+        arenaRadius = p.arenaR;
+        spheres = [
+          { ...p.s1, label: '1' },
+          { ...p.s2, label: '2' },
+        ];
+        enforceGeometricConstraints();
+        simTime = 0;
+        counts = { ss: 0, w1: 0, w2: 0 };
+        lastPOC = null;
+        selectedPOC = null;
+        pocHistory = [];
+        impactOrbs = [];
+        sparks = [];
+        trails = [[{ x: spheres[0].x, y: spheres[0].y }], [{ x: spheres[1].x, y: spheres[1].y }]];
+        hidePOCLiveChip();
+        resetConservationBaseline();
+        syncControlsFromState();
+        renderPOCInspector();
+        renderPOCHistoryList();
+        highlightPresetButton(key);
+        resizeCanvas();
+        updateUI(true);
+        draw();
+      }
+
+      function generateRandomScenario() {
+        currentPresetKey = 'random';
+        const r1 = spheres[0].r;
+        const r2 = spheres[1].r;
+        const m1 = spheres[0].m;
+        const m2 = spheres[1].m;
+
+        let p1 = { x: -1.5, y: 0 };
+        let p2 = { x: 1.5, y: 0 };
+        for (let attempt = 0; attempt < 220; attempt++) {
+          const a1 = Math.random() * Math.PI * 2;
+          const rad1 = Math.sqrt(Math.random()) * Math.max(0.2, arenaRadius - r1 - 0.15);
+          const c1 = { x: Math.cos(a1) * rad1, y: Math.sin(a1) * rad1 };
+          const a2 = Math.random() * Math.PI * 2;
+          const rad2 = Math.sqrt(Math.random()) * Math.max(0.2, arenaRadius - r2 - 0.15);
+          const c2 = { x: Math.cos(a2) * rad2, y: Math.sin(a2) * rad2 };
+          if (Math.hypot(c2.x - c1.x, c2.y - c1.y) > r1 + r2 + 0.35) {
+            p1 = c1; p2 = c2; break;
+          }
+        }
+
+        const sp1 = 1.9 + Math.random() * 3.8;
+        const d1 = Math.random() * Math.PI * 2;
+        const sp2 = 1.9 + Math.random() * 3.8;
+        const d2 = Math.random() * Math.PI * 2;
+
+        spheres = [
+          { x: p1.x, y: p1.y, vx: Math.cos(d1) * sp1, vy: Math.sin(d1) * sp1, m: m1, r: r1, label: '1' },
+          { x: p2.x, y: p2.y, vx: Math.cos(d2) * sp2, vy: Math.sin(d2) * sp2, m: m2, r: r2, label: '2' },
+        ];
+        simTime = 0;
+        counts = { ss: 0, w1: 0, w2: 0 };
+        lastPOC = null;
+        selectedPOC = null;
+        pocHistory = [];
+        impactOrbs = [];
+        sparks = [];
+        trails = [[{ x: p1.x, y: p1.y }], [{ x: p2.x, y: p2.y }]];
+        hidePOCLiveChip();
+        resetConservationBaseline();
+        syncControlsFromState();
+        renderPOCInspector();
+        renderPOCHistoryList();
+        highlightPresetButton(null);
+        updateUI(true);
+        draw();
+        showToast('Novo cenário aleatório gerado');
+      }
+
+      function highlightPresetButton(activeKey) {
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          const active = btn.dataset.preset === activeKey;
+          btn.classList.toggle('border-white/35', active);
+          btn.classList.toggle('bg-white/10', active);
+          btn.classList.toggle('border-white/10', !active);
+          btn.classList.toggle('bg-black/25', !active);
+        });
+      }
+
+      // -----------------------------------------------------------------------
+      // SINCRONIZAÇÃO DE CONTROLES E TELEMETRIA
+      // -----------------------------------------------------------------------
+      function setRunning(value) {
+        running = value;
+        if (running) {
+          ui.playIcon.classList.add('hidden');
+          ui.pauseIcon.classList.remove('hidden');
+          ui.playPauseLabel.textContent = 'Pausar';
+          ui.btnPlayPause.setAttribute('aria-label', 'Pausar simulação');
+          hidePOCLiveChip();
+        } else {
+          ui.playIcon.classList.remove('hidden');
+          ui.pauseIcon.classList.add('hidden');
+          ui.playPauseLabel.textContent = 'Continuar';
+          ui.btnPlayPause.setAttribute('aria-label', 'Continuar simulação');
+        }
+      }
+
+      function formatRadius(r) {
+        return `${r.toFixed(3).replace(/0$/, '')} m`;
+      }
+
+      function syncControlsFromState() {
+        ui.sliderArenaR.value = arenaRadius.toFixed(1);
+        ui.valArenaR.textContent = `${arenaRadius.toFixed(2)} m`;
+        ui.sliderM1.value = spheres[0].m;
+        ui.valM1.textContent = `${spheres[0].m.toFixed(1)} kg`;
+        ui.sliderR1.value = spheres[0].r;
+        ui.valR1.textContent = formatRadius(spheres[0].r);
+        ui.e1SummaryMeta.textContent = `m = ${spheres[0].m.toFixed(1)} kg · r = ${formatRadius(spheres[0].r)}`;
+
+        ui.sliderM2.value = spheres[1].m;
+        ui.valM2.textContent = `${spheres[1].m.toFixed(1)} kg`;
+        ui.sliderR2.value = spheres[1].r;
+        ui.valR2.textContent = formatRadius(spheres[1].r);
+        ui.e2SummaryMeta.textContent = `m = ${spheres[1].m.toFixed(1)} kg · r = ${formatRadius(spheres[1].r)}`;
+        syncVelocityInputs();
+      }
+
+      function syncVelocityInputs() {
+        if (document.activeElement !== ui.inputVx1) ui.inputVx1.value = spheres[0].vx.toFixed(2);
+        if (document.activeElement !== ui.inputVy1) ui.inputVy1.value = spheres[0].vy.toFixed(2);
+        if (document.activeElement !== ui.inputVx2) ui.inputVx2.value = spheres[1].vx.toFixed(2);
+        if (document.activeElement !== ui.inputVy2) ui.inputVy2.value = spheres[1].vy.toFixed(2);
+      }
+
+      function updateUI(force = false) {
+        const now = performance.now();
+        if (!force && now - lastUIUpdate < 80) return;
+        lastUIUpdate = now;
+
+        ui.timeBadge.textContent = `t = ${simTime.toFixed(3)} s`;
+        const v1 = Math.hypot(spheres[0].vx, spheres[0].vy);
+        const v2 = Math.hypot(spheres[1].vx, spheres[1].vy);
+        ui.e1SpeedBadge.textContent = `${v1.toFixed(2)} m/s`;
+        ui.e2SpeedBadge.textContent = `${v2.toFixed(2)} m/s`;
+
+        const ke = computeKineticEnergy();
+        const keErrPct = refKE > 1e-12 ? (Math.abs(ke - refKE) / refKE) * 100 : 0;
+        const lz = computeAngularMomentum();
+        const lzErrPct = Math.abs(refLz) > 1e-12 ? (Math.abs(lz - refLz) / Math.abs(refLz)) * 100 : 0;
+        const p = computeLinearMomentum();
+
+        ui.telKE.textContent = `${ke.toFixed(4)} J`;
+        ui.telKEErr.textContent = `${keErrPct.toFixed(6)}%`;
+        ui.headerEnergyErr.textContent = `${keErrPct.toFixed(5)}%`;
+        ui.telLz.textContent = `${lz.toFixed(4)} kg·m²/s`;
+        ui.telLzErr.textContent = `${lzErrPct.toFixed(6)}%`;
+        ui.telMomentum.textContent = `(${p.px.toFixed(2)}, ${p.py.toFixed(2)}) kg·m/s`;
+
+        ui.countSS.textContent = counts.ss;
+        ui.countW1.textContent = counts.w1;
+        ui.countW2.textContent = counts.w2;
+
+        if (!running) syncVelocityInputs();
+      }
+
+      function renderPOCInspector() {
+        const poc = selectedPOC || lastPOC;
+        if (!poc) {
+          ui.pocEmptyMsg.classList.remove('hidden');
+          ui.pocDetails.classList.add('hidden');
+          return;
+        }
+        ui.pocEmptyMsg.classList.add('hidden');
+        ui.pocDetails.classList.remove('hidden');
+
+        ui.pocType.textContent = poc.label;
+        ui.pocTime.textContent = `t = ${poc.time.toFixed(3)} s`;
+        ui.pocCoord.textContent = `(${poc.x.toFixed(2)}, ${poc.y.toFixed(2)}) m`;
+        ui.pocNormal.textContent = `(${poc.nx.toFixed(3)}, ${poc.ny.toFixed(3)})`;
+        ui.pocImpulse.textContent = `${poc.impulse.toFixed(3)} N·s`;
+        ui.pocAngle.textContent = `${poc.angleDeg.toFixed(1)}°`;
+
+        if (poc.type === 'ss') {
+          ui.pocBreakdown.innerHTML = `
+            <div class="text-sky-300 font-semibold font-sans">Esfera 1 (antes → depois em n̂, t̂):</div>
+            <div class="text-neutral-200">v<sub>n</sub>: ${poc.v1nBefore.toFixed(2)} → <span class="text-emerald-300">${poc.v1nAfter.toFixed(2)}</span> m/s</div>
+            <div class="text-neutral-300">v<sub>t</sub>: ${poc.v1tBefore.toFixed(2)} → <span class="text-amber-300">${poc.v1tAfter.toFixed(2)}</span> m/s (inalterada)</div>
+            <div class="text-rose-300 font-semibold font-sans pt-1.5 border-t border-white/10">Esfera 2 (antes → depois em n̂, t̂):</div>
+            <div class="text-neutral-200">v<sub>n</sub>: ${poc.v2nBefore.toFixed(2)} → <span class="text-emerald-300">${poc.v2nAfter.toFixed(2)}</span> m/s</div>
+            <div class="text-neutral-300">v<sub>t</sub>: ${poc.v2tBefore.toFixed(2)} → <span class="text-amber-300">${poc.v2tAfter.toFixed(2)}</span> m/s (inalterada)</div>
+          `;
+        } else {
+          const colorCls = poc.type === 'w1' ? 'text-sky-300' : 'text-rose-300';
+          const name = poc.type === 'w1' ? 'Esfera 1' : 'Esfera 2';
+          ui.pocBreakdown.innerHTML = `
+            <div class="${colorCls} font-semibold font-sans">${name} (reflexão na parede rígida):</div>
+            <div class="text-neutral-200">v<sub>n</sub>: ${poc.v1nBefore.toFixed(2)} → <span class="text-emerald-300">${poc.v1nAfter.toFixed(2)}</span> m/s (invertida)</div>
+            <div class="text-neutral-300">v<sub>t</sub>: ${poc.v1tBefore.toFixed(2)} → <span class="text-amber-300">${poc.v1tAfter.toFixed(2)}</span> m/s (inalterada)</div>
+          `;
+        }
+      }
+
+      function renderPOCHistoryList() {
+        ui.pocHistoryCount.textContent = pocHistory.length;
+        if (pocHistory.length === 0) {
+          ui.pocHistoryList.innerHTML = `<div class="text-neutral-500 text-center py-2 font-sans text-[11px]">Nenhum evento registrado ainda.</div>`;
+          return;
+        }
+        const items = [...pocHistory].reverse();
+        ui.pocHistoryList.innerHTML = '';
+        items.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isSelected = selectedPOC && selectedPOC.id === item.id;
+          const badgeColor = item.type === 'ss' ? 'text-amber-300' : item.type === 'w1' ? 'text-sky-300' : 'text-rose-300';
+          const shortType = item.type === 'ss' ? 'E1↔E2' : item.type === 'w1' ? 'E1↔Parede' : 'E2↔Parede';
+          btn.className = `w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left transition-colors ${
+            isSelected ? 'bg-white/10 border border-amber-400/35' : 'bg-black/25 hover:bg-white/[0.05] border border-transparent'
+          }`;
+          btn.innerHTML = `<span class="${badgeColor} font-semibold">#${item.id} ${shortType}</span><span class="text-neutral-400 tabular-nums">t=${item.time.toFixed(2)}s · ${item.impulse.toFixed(1)} N·s</span>`;
+          btn.addEventListener('click', () => {
+            selectedPOC = item;
+            renderPOCInspector();
+            renderPOCHistoryList();
+            draw();
+          });
+          ui.pocHistoryList.appendChild(btn);
+        });
+      }
+
+      // -----------------------------------------------------------------------
+      // RENDERIZAÇÃO DE ALTA QUALIDADE (ESTÚDIO NEUTRO / RETINA)
+      // -----------------------------------------------------------------------
+      function resizeCanvas() {
+        const rect = canvasContainer.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        currentDpr = dpr;
+        canvasWidth = Math.max(1, rect.width);
+        canvasHeight = Math.max(1, rect.height);
+        canvas.width = Math.round(canvasWidth * dpr);
+        canvas.height = Math.round(canvasHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        const topRect = ui.topBar.getBoundingClientRect();
+        topHudInset = Math.max(54, Math.min(120, topRect.height > 0 ? topRect.height + 6 : 68));
+        bottomHudInset = window.innerWidth < 640 ? 28 : 34;
+
+        const isDesktop = window.innerWidth >= 1024;
+        const reserve = drawerOpen && isDesktop ? getDesktopDrawerReserve() : 0;
+        const availW = Math.max(180, canvasWidth - reserve);
+        const availH = Math.max(180, canvasHeight - topHudInset - bottomHudInset);
+
+        const minSide = Math.min(availW, availH);
+        const ringMargin = minSide < 340 ? 28 : minSide < 480 ? 36 : 44;
+        const maxRadiusPx = Math.max(48, minSide * 0.5 - ringMargin);
+        viewScale = Math.max(10, maxRadiusPx / arenaRadius);
+
+        updateLayoutOffsets();
+        draw();
+      }
+
+      function getChamberCenter() {
+        const usableCenterY = topHudInset + (canvasHeight - topHudInset - bottomHudInset) * 0.5;
+        return {
+          x: canvasWidth * 0.5 + currentOffsetX,
+          y: usableCenterY,
+        };
+      }
+
+      function worldToScreen(wx, wy) {
+        const c = getChamberCenter();
+        return { x: c.x + wx * viewScale, y: c.y - wy * viewScale };
+      }
+
+      function screenToWorld(sx, sy) {
+        const c = getChamberCenter();
+        return { x: (sx - c.x) / viewScale, y: (c.y - sy) / viewScale };
+      }
+
+      function drawStudioBackdrop() {
+        const c = getChamberCenter();
+        const rPx = arenaRadius * viewScale;
+
+        const bg = ctx.createRadialGradient(
+          c.x,
+          c.y - rPx * 0.14,
+          rPx * 0.15,
+          c.x,
+          c.y,
+          Math.max(canvasWidth, canvasHeight) * 0.80
+        );
+        bg.addColorStop(0, '#181818');
+        bg.addColorStop(0.45, '#101010');
+        bg.addColorStop(1, '#080808');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+      }
+
+      /**
+       * Constrói e reutiliza um canvas offscreen de alta nitidez para a arena neutra,
+       * aro metálico usinado, grade em escala de cinza e oclusão ambiente interna.
+       */
+      function ensureArenaCache(rPx) {
+        const showGrid = ui.chkGrid.checked;
+        const compactTicks = rPx < 130;
+        const tickOuter = showGrid ? (compactTicks ? 26 : 36) : 14;
+        const pad = Math.ceil(Math.max(rPx * 1.18, rPx + tickOuter + 14));
+        const side = pad * 2;
+        const cacheDpr = Math.min(currentDpr, 2400 / Math.max(1, side));
+        const key = `${arenaRadius.toFixed(3)}|${viewScale.toFixed(2)}|${cacheDpr.toFixed(2)}|${showGrid ? 1 : 0}`;
+        if (arenaCache.key === key) return;
+
+        arenaCache.key = key;
+        arenaCache.pad = pad;
+        arenaCache.side = side;
+        arenaCache.canvas.width = Math.ceil(side * cacheDpr);
+        arenaCache.canvas.height = Math.ceil(side * cacheDpr);
+
+        const g = arenaCache.canvas.getContext('2d');
+        g.setTransform(cacheDpr, 0, 0, cacheDpr, 0, 0);
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.clearRect(0, 0, side, side);
+
+        const cx = pad;
+        const cy = pad;
+        const snap = (v) => Math.round(v * cacheDpr) / cacheDpr;
+
+        // Sombra suave realista projetada sob a câmara circular
+        const outerShadow = g.createRadialGradient(cx, cy + rPx * 0.03, rPx * 0.94, cx, cy + rPx * 0.03, rPx * 1.16);
+        outerShadow.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+        outerShadow.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
+        outerShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        g.fillStyle = outerShadow;
+        g.beginPath();
+        g.arc(cx, cy + rPx * 0.03, rPx * 1.16, 0, Math.PI * 2);
+        g.fill();
+
+        // Anel externo usinado em grafite anodizado neutro
+        const bezelGrad = g.createLinearGradient(cx - rPx, cy - rPx, cx + rPx, cy + rPx);
+        bezelGrad.addColorStop(0, '#232323');
+        bezelGrad.addColorStop(0.5, '#141414');
+        bezelGrad.addColorStop(1, '#0d0d0d');
+        g.beginPath();
+        g.arc(cx, cy, rPx + 6.5, 0, Math.PI * 2);
+        g.fillStyle = bezelGrad;
+        g.fill();
+        g.lineWidth = 1;
+        g.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+        g.stroke();
+
+        // Superfície interna neutra fosca com iluminação difusa suave
+        const chamberGrad = g.createRadialGradient(
+          cx - rPx * 0.24,
+          cy - rPx * 0.28,
+          rPx * 0.05,
+          cx,
+          cy,
+          rPx * 1.05
+        );
+        chamberGrad.addColorStop(0, '#1e1e1e');
+        chamberGrad.addColorStop(0.65, '#131313');
+        chamberGrad.addColorStop(1, '#0b0b0b');
+
+        g.beginPath();
+        g.arc(cx, cy, rPx, 0, Math.PI * 2);
+        g.fillStyle = chamberGrad;
+        g.fill();
+
+        // Grade cartesiana neutra com atenuação radial suave
+        if (showGrid) {
+          g.save();
+          g.beginPath();
+          g.arc(cx, cy, rPx - 0.5, 0, Math.PI * 2);
+          g.clip();
+          g.lineCap = 'round';
+
+          const maxM = Math.ceil(arenaRadius);
+          const gridStep = viewScale < 24 ? 2 : 1;
+
+          // Sub-grade ultra-sutil (0.5 m)
+          const subAlpha = Math.max(0, Math.min(1, (viewScale - 42) / 38)) * 0.017;
+          if (subAlpha > 0.003) {
+            const subGrad = g.createRadialGradient(cx, cy, 0, cx, cy, rPx);
+            subGrad.addColorStop(0, `rgba(255, 255, 255, ${subAlpha.toFixed(4)})`);
+            subGrad.addColorStop(0.75, `rgba(255, 255, 255, ${(subAlpha * 0.45).toFixed(4)})`);
+            subGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            g.strokeStyle = subGrad;
+            g.lineWidth = 0.45;
+            g.beginPath();
+            for (let m = -maxM; m < maxM; m++) {
+              const half = m + 0.5;
+              const xv = snap(cx + half * viewScale);
+              const yv = snap(cy - half * viewScale);
+              g.moveTo(xv, cy - rPx);
+              g.lineTo(xv, cy + rPx);
+              g.moveTo(cx - rPx, yv);
+              g.lineTo(cx + rPx, yv);
+            }
+            g.stroke();
+          }
+
+          // Grade principal neutra bem fina e discreta
+          const mainGridGrad = g.createRadialGradient(cx, cy, 0, cx, cy, rPx);
+          mainGridGrad.addColorStop(0, 'rgba(255, 255, 255, 0.045)');
+          mainGridGrad.addColorStop(0.62, 'rgba(255, 255, 255, 0.026)');
+          mainGridGrad.addColorStop(0.95, 'rgba(255, 255, 255, 0.008)');
+          mainGridGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          g.strokeStyle = mainGridGrad;
+          g.lineWidth = 0.5;
+          g.beginPath();
+          for (let m = -maxM; m <= maxM; m += gridStep) {
+            if (m === 0) continue;
+            const xv = snap(cx + m * viewScale);
+            const yv = snap(cy - m * viewScale);
+            g.moveTo(xv, cy - rPx);
+            g.lineTo(xv, cy + rPx);
+            g.moveTo(cx - rPx, yv);
+            g.lineTo(cx + rPx, yv);
+          }
+          g.stroke();
+
+          // Anéis concêntricos neutros bem sutis
+          g.lineWidth = 0.45;
+          for (let m = gridStep; m < arenaRadius; m += gridStep) {
+            const ratio = m / arenaRadius;
+            const ringAlpha = 0.036 * (1 - ratio * 0.45);
+            g.strokeStyle = `rgba(255, 255, 255, ${ringAlpha.toFixed(3)})`;
+            g.beginPath();
+            g.arc(cx, cy, m * viewScale, 0, Math.PI * 2);
+            g.stroke();
+          }
+
+          // Eixos X e Y principais finos
+          const axisGrad = g.createRadialGradient(cx, cy, 0, cx, cy, rPx);
+          axisGrad.addColorStop(0, 'rgba(255, 255, 255, 0.105)');
+          axisGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.055)');
+          axisGrad.addColorStop(1, 'rgba(255, 255, 255, 0.015)');
+          g.strokeStyle = axisGrad;
+          g.lineWidth = 0.65;
+          g.beginPath();
+          g.moveTo(cx - rPx, snap(cy));
+          g.lineTo(cx + rPx, snap(cy));
+          g.moveTo(snap(cx), cy - rPx);
+          g.lineTo(snap(cx), cy + rPx);
+          g.stroke();
+
+          // Rótulos de escala no eixo +X
+          if (rPx >= 85) {
+            const labelStep = viewScale < 34 || arenaRadius > 6.5 ? 2 : 1;
+            const fs = compactTicks ? 8.0 : 8.8;
+            g.font = `500 ${fs}px "JetBrains Mono", monospace`;
+            g.fillStyle = 'rgba(212, 212, 212, 0.26)';
+            g.textAlign = 'center';
+            g.textBaseline = 'top';
+            for (let m = labelStep; m < arenaRadius - 0.35; m += labelStep) {
+              g.fillText(`${m}m`, cx + m * viewScale, cy + 5);
+            }
+          }
+
+          // Marcador neutro discreto na origem (0, 0)
+          g.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+          g.lineWidth = 0.65;
+          g.beginPath();
+          g.arc(cx, cy, 2.4, 0, Math.PI * 2);
+          g.stroke();
+          g.fillStyle = 'rgba(245, 245, 245, 0.34)';
+          g.beginPath();
+          g.arc(cx, cy, 1.0, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+
+          // Graduação angular fina e discreta na borda externa
+          const tickStep = compactTicks ? 10 : 5;
+          const labelFontSize = compactTicks ? 8.0 : 9.0;
+          g.lineCap = 'round';
+          g.font = `500 ${labelFontSize}px "JetBrains Mono", monospace`;
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          for (let deg = 0; deg < 360; deg += tickStep) {
+            const rad = (deg * Math.PI) / 180;
+            const isMajor = deg % 90 === 0;
+            const isMid = deg % 45 === 0;
+            const isStep = deg % 15 === 0;
+            const tIn = rPx + 7.2;
+            const tOut = rPx + (isMajor ? (compactTicks ? 13 : 15) : isMid ? 12 : isStep ? 10.6 : 9);
+            g.lineWidth = isMajor ? 0.85 : isStep ? 0.55 : 0.4;
+            g.strokeStyle = isMajor
+              ? 'rgba(229, 229, 229, 0.30)'
+              : isStep
+                ? 'rgba(175, 175, 175, 0.17)'
+                : 'rgba(140, 140, 140, 0.08)';
+            g.beginPath();
+            g.moveTo(cx + Math.cos(rad) * tIn, cy - Math.sin(rad) * tIn);
+            g.lineTo(cx + Math.cos(rad) * tOut, cy - Math.sin(rad) * tOut);
+            g.stroke();
+
+            if (isMajor) {
+              const labelDist = rPx + (compactTicks ? 22 : 27);
+              g.fillStyle = 'rgba(195, 195, 195, 0.38)';
+              g.fillText(`${deg}°`, cx + Math.cos(rad) * labelDist, cy - Math.sin(rad) * labelDist);
+            }
+          }
+        }
+
+        // Oclusão ambiente interna sutil
+        const innerAO = g.createRadialGradient(cx, cy, rPx * 0.86, cx, cy, rPx);
+        innerAO.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        innerAO.addColorStop(1, 'rgba(0, 0, 0, 0.42)');
+        g.fillStyle = innerAO;
+        g.beginPath();
+        g.arc(cx, cy, rPx, 0, Math.PI * 2);
+        g.fill();
+
+        // Borda principal em alumínio escovado / grafite neutro
+        g.beginPath();
+        g.arc(cx, cy, rPx, 0, Math.PI * 2);
+        const rimGrad = g.createLinearGradient(cx - rPx, cy - rPx, cx + rPx, cy + rPx);
+        rimGrad.addColorStop(0, 'rgba(230, 230, 230, 0.40)');
+        rimGrad.addColorStop(0.45, 'rgba(138, 138, 138, 0.22)');
+        rimGrad.addColorStop(0.82, 'rgba(78, 78, 78, 0.28)');
+        rimGrad.addColorStop(1, 'rgba(170, 170, 170, 0.24)');
+        g.strokeStyle = rimGrad;
+        g.lineWidth = 1.35;
+        g.stroke();
+
+        // Reflexo especular fino no arco superior esquerdo interno
+        g.beginPath();
+        g.arc(cx, cy, Math.max(2, rPx - 2.0), Math.PI * 1.12, Math.PI * 1.56);
+        g.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+        g.lineWidth = 0.9;
+        g.lineCap = 'round';
+        g.stroke();
+      }
+
+      function drawArena() {
+        const c = getChamberCenter();
+        const rPx = arenaRadius * viewScale;
+
+        ensureArenaCache(rPx);
+        ctx.drawImage(
+          arenaCache.canvas,
+          c.x - arenaCache.pad,
+          c.y - arenaCache.pad,
+          arenaCache.side,
+          arenaCache.side
+        );
+      }
+
+      function drawTrails() {
+        if (!ui.chkTrails.checked) return;
+        const colors = [
+          [56, 189, 248],
+          [251, 113, 133],
+        ];
+        const BANDS = 14;
+
+        for (let i = 0; i < 2; i++) {
+          const tr = trails[i];
+          const n = tr.length;
+          if (n < 2) continue;
+          const [r, g, b] = colors[i];
+          const totalSegs = n - 1;
+          const bandCount = Math.min(BANDS, totalSegs);
+
+          ctx.save();
+          ctx.lineJoin = 'round';
+
+          for (let band = 0; band < bandCount; band++) {
+            const startIdx = Math.floor((band * totalSegs) / bandCount);
+            const endIdx = Math.floor(((band + 1) * totalSegs) / bandCount);
+            if (endIdx <= startIdx) continue;
+
+            const ratio = endIdx / totalSegs;
+            const coreAlpha = ratio * ratio * 0.52;
+            const haloAlpha = ratio * ratio * 0.08;
+            const coreWidth = 0.8 + ratio * 1.85;
+            const haloWidth = coreWidth + 2.0 + ratio * 1.6;
+            const cap = band === bandCount - 1 ? 'round' : 'butt';
+
+            ctx.beginPath();
+            const pStart = worldToScreen(tr[startIdx].x, tr[startIdx].y);
+            ctx.moveTo(pStart.x, pStart.y);
+            for (let j = startIdx + 1; j <= endIdx; j++) {
+              const p = worldToScreen(tr[j].x, tr[j].y);
+              ctx.lineTo(p.x, p.y);
+            }
+
+            ctx.lineCap = cap;
+            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${haloAlpha.toFixed(3)})`;
+            ctx.lineWidth = haloWidth;
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${coreAlpha.toFixed(3)})`;
+            ctx.lineWidth = coreWidth;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      /**
+       * Renderiza minúsculos orbes desfocados e sutis (ZERO outline / stroke)
+       * em cada toque na extremidade do círculo ou entre esferas.
+       * Cada orbe permanece por 3.0 s e, após isso, desaparece lentamente por
+       * 2.5 s até sumir por completo — cada um seguindo o tempo do próprio toque.
+       */
+      function drawImpactOrbs() {
+        if (!ui.chkPOCHistory.checked || impactOrbs.length === 0) return;
+        const now = performance.now();
+
+        ctx.save();
+        for (let i = impactOrbs.length - 1; i >= 0; i--) {
+          const orb = impactOrbs[i];
+          const age = (now - orb.bornAt) / 1000;
+
+          if (age >= ORB_TOTAL_LIFE) {
+            impactOrbs.splice(i, 1);
+            continue;
+          }
+
+          // Ciclo de opacidade independente de cada toque
+          let lifeAlpha = 1;
+          if (age < ORB_FADE_IN) {
+            lifeAlpha = Math.max(0, age / ORB_FADE_IN);
+          } else if (age > ORB_HOLD_DURATION) {
+            const fadeT = Math.min(1, (age - ORB_HOLD_DURATION) / ORB_FADE_OUT_DURATION);
+            lifeAlpha = Math.pow(1 - fadeT, 1.85);
+          }
+
+          if (lifeAlpha <= 0.004) continue;
+
+          // Leve pulso orgânico nos primeiros 0.25 s, totalmente sem contorno
+          const touchPulse = age < 0.25 ? Math.pow(1 - age / 0.25, 2) : 0;
+          const p = worldToScreen(orb.x, orb.y);
+          const isSS = orb.type === 'ss';
+          const baseRadius = isSS
+            ? Math.max(10, Math.min(17, viewScale * 0.28 * orb.radiusScale))
+            : Math.max(8.5, Math.min(13.5, viewScale * 0.22 * orb.radiusScale));
+          const outerR = baseRadius + touchPulse * 2.2;
+          const peakAlpha = ((isSS ? 0.30 : 0.25) + touchPulse * 0.14) * lifeAlpha;
+
+          // Gradiente radial gaussiano de múltiplos stops (efeito blur real e suave)
+          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, outerR);
+          grad.addColorStop(0.00, `rgba(${orb.color}, ${peakAlpha.toFixed(4)})`);
+          grad.addColorStop(0.20, `rgba(${orb.color}, ${(peakAlpha * 0.64).toFixed(4)})`);
+          grad.addColorStop(0.45, `rgba(${orb.color}, ${(peakAlpha * 0.26).toFixed(4)})`);
+          grad.addColorStop(0.74, `rgba(${orb.color}, ${(peakAlpha * 0.07).toFixed(4)})`);
+          grad.addColorStop(1.00, `rgba(${orb.color}, 0)`);
+
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, outerR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawSparks(dt) {
+        if (sparks.length === 0) return;
+        const step = Math.min(0.05, Math.max(0, dt));
+
+        ctx.save();
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const sp = sparks[i];
+          sp.life += step;
+          if (sp.life >= sp.maxLife) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          sp.x += sp.vx * step;
+          sp.y += sp.vy * step;
+          sp.vx *= 0.94;
+          sp.vy *= 0.94;
+
+          const p = worldToScreen(sp.x, sp.y);
+          const ratio = 1 - sp.life / sp.maxLife;
+          ctx.globalAlpha = ratio * 0.22;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(0.45, sp.size * ratio), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawArrow(x1, y1, x2, y2, color, lineWidth = 1.25, dashed = false, headSize = 7, withHandle = false, labelText = null, startFade = false) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 3) return;
+        const ux = dx / len;
+        const uy = dy / len;
+        const px = -uy;
+        const py = ux;
+
+        const effHead = Math.min(headSize, Math.max(3.8, len * 0.50));
+        const halfWing = effHead * 0.44;
+        const notchDepth = effHead * 0.72;
+        const shaftEndX = x2 - ux * (notchDepth * 0.9);
+        const shaftEndY = y2 - uy * (notchDepth * 0.9);
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        let shaftStyle = color;
+        if (startFade && !dashed) {
+          const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+          grad.addColorStop(Math.min(0.45, 0.28), color);
+          grad.addColorStop(1, color);
+          shaftStyle = grad;
+        }
+
+        if (!dashed) {
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.05;
+          ctx.lineWidth = lineWidth + 1.0;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(shaftEndX, shaftEndY);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.strokeStyle = shaftStyle;
+        ctx.fillStyle = color;
+        ctx.lineWidth = lineWidth;
+        if (dashed) ctx.setLineDash([4, 4.5]);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(shaftEndX, shaftEndY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const w1x = x2 - ux * effHead + px * halfWing;
+        const w1y = y2 - uy * effHead + py * halfWing;
+        const w2x = x2 - ux * effHead - px * halfWing;
+        const w2y = y2 - uy * effHead - py * halfWing;
+        const notchX = x2 - ux * notchDepth;
+        const notchY = y2 - uy * notchDepth;
+
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(w1x, w1y);
+        ctx.quadraticCurveTo(notchX, notchY, w2x, w2y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.lineWidth = 0.45;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+
+        if (withHandle) {
+          ctx.beginPath();
+          ctx.arc(x2, y2, 8.0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(10, 10, 10, 0.34)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(x2, y2, 5.2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(16, 16, 16, 0.86)';
+          ctx.fill();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.05;
+          ctx.stroke();
+        }
+
+        if (labelText) {
+          ctx.font = '600 10px "JetBrains Mono", monospace';
+          const tw = ctx.measureText(labelText).width;
+          const bw = tw + 11;
+          const bh = 18;
+          const lx = Math.max(bw * 0.5 + 8, Math.min(canvasWidth - bw * 0.5 - 8, x2 + ux * 18));
+          const ly = Math.max(bh * 0.5 + 8, Math.min(canvasHeight - bh * 0.5 - 8, y2 + uy * 18));
+          ctx.fillStyle = 'rgba(16, 16, 16, 0.90)';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.lineWidth = 1;
+          roundRectPath(ctx, lx - bw * 0.5, ly - bh * 0.5, bw, bh, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(labelText, lx, ly + 0.5);
+        }
+        ctx.restore();
+      }
+
+      function roundRectPath(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      function drawPredictiveAimLine() {
+        if (!dragState) return;
+        const next = findNextEvent();
+        if (next.type === 'none' || !Number.isFinite(next.t) || next.t > 20) return;
+
+        const idx = dragState.index;
+        const s = spheres[idx];
+        const start = worldToScreen(s.x, s.y);
+        const end = worldToScreen(s.x + s.vx * next.t, s.y + s.vy * next.t);
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const aimGrad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+        aimGrad.addColorStop(0, 'rgba(245, 158, 11, 0.06)');
+        aimGrad.addColorStop(0.25, 'rgba(245, 158, 11, 0.20)');
+        aimGrad.addColorStop(1, 'rgba(245, 158, 11, 0.28)');
+        ctx.strokeStyle = aimGrad;
+        ctx.lineWidth = 0.85;
+        ctx.setLineDash([3, 5.5]);
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.arc(end.x, end.y, Math.max(4.5, s.r * viewScale), 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (next.type === 'ss') {
+          const other = spheres[1 - idx];
+          const oEnd = worldToScreen(other.x + other.vx * next.t, other.y + other.vy * next.t);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.setLineDash([3, 4.5]);
+          ctx.beginPath();
+          ctx.arc(oEnd.x, oEnd.y, Math.max(4.5, other.r * viewScale), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawLastPOCAxesAndGhosts() {
+        const poc = selectedPOC || lastPOC;
+        if (!poc) return;
+        const pocS = worldToScreen(poc.x, poc.y);
+        const isHistoric = selectedPOC && lastPOC && selectedPOC.id !== lastPOC.id;
+        const age = (performance.now() - poc.createdAt) / 1000;
+        // Em execução, os eixos do último POC se apagam completamente para evitar poluição
+        const alpha = isHistoric || !running ? 0.90 : Math.max(0, 1 - age * 0.45);
+        if (alpha <= 0.01) return;
+
+        if (ui.chkPOCAxes.checked) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+
+          const nLen = poc.type === 'ss' ? 1.45 : 1.15;
+          const nA = worldToScreen(poc.x - poc.nx * nLen, poc.y - poc.ny * nLen);
+          const nB = worldToScreen(poc.x + poc.nx * nLen, poc.y + poc.ny * nLen);
+
+          const nGrad = ctx.createLinearGradient(nA.x, nA.y, nB.x, nB.y);
+          nGrad.addColorStop(0, 'rgba(245, 158, 11, 0)');
+          nGrad.addColorStop(0.22, `rgba(245, 158, 11, ${(alpha * 0.55).toFixed(3)})`);
+          nGrad.addColorStop(0.78, `rgba(245, 158, 11, ${(alpha * 0.55).toFixed(3)})`);
+          nGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.strokeStyle = nGrad;
+          ctx.lineWidth = 0.9;
+          ctx.setLineDash([4.5, 4.5]);
+          ctx.beginPath();
+          ctx.moveTo(nA.x, nA.y);
+          ctx.lineTo(nB.x, nB.y);
+          ctx.stroke();
+
+          const tLen = 1.05;
+          const tA = worldToScreen(poc.x - poc.tx * tLen, poc.y - poc.ty * tLen);
+          const tB = worldToScreen(poc.x + poc.tx * tLen, poc.y + poc.ty * tLen);
+
+          const tGrad = ctx.createLinearGradient(tA.x, tA.y, tB.x, tB.y);
+          tGrad.addColorStop(0, 'rgba(212, 212, 212, 0)');
+          tGrad.addColorStop(0.22, `rgba(212, 212, 212, ${(alpha * 0.35).toFixed(3)})`);
+          tGrad.addColorStop(0.78, `rgba(212, 212, 212, ${(alpha * 0.35).toFixed(3)})`);
+          tGrad.addColorStop(1, 'rgba(212, 212, 212, 0)');
+          ctx.strokeStyle = tGrad;
+          ctx.lineWidth = 0.75;
+          ctx.setLineDash([3, 4.5]);
+          ctx.beginPath();
+          ctx.moveTo(tA.x, tA.y);
+          ctx.lineTo(tB.x, tB.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Símbolo geométrico de ângulo reto (∟) entre n̂ e t̂
+          const sq = 0.16;
+          const s1 = worldToScreen(poc.x + poc.nx * sq, poc.y + poc.ny * sq);
+          const s2 = worldToScreen(poc.x + (poc.nx + poc.tx) * sq, poc.y + (poc.ny + poc.ty) * sq);
+          const s3 = worldToScreen(poc.x + poc.tx * sq, poc.y + poc.ty * sq);
+          ctx.strokeStyle = `rgba(245, 158, 11, ${(alpha * 0.42).toFixed(3)})`;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(s1.x, s1.y);
+          ctx.lineTo(s2.x, s2.y);
+          ctx.lineTo(s3.x, s3.y);
+          ctx.stroke();
+
+          ctx.font = '600 9.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.80)';
+          ctx.shadowBlur = 3;
+          ctx.fillStyle = `rgba(251, 191, 36, ${(alpha * 0.72).toFixed(3)})`;
+          ctx.fillText('n̂', nB.x + (poc.nx >= 0 ? 8 : -8), nB.y + (poc.ny >= 0 ? -8 : 8));
+          ctx.fillStyle = `rgba(212, 212, 212, ${(alpha * 0.56).toFixed(3)})`;
+          ctx.fillText('t̂', tB.x + (poc.tx >= 0 ? 8 : -8), tB.y + (poc.ty >= 0 ? -8 : 8));
+          ctx.shadowBlur = 0;
+
+          // Ponto central suave sem outline ao marcar o POC inspecionado
+          const pGrad = ctx.createRadialGradient(pocS.x, pocS.y, 0, pocS.x, pocS.y, 6);
+          pGrad.addColorStop(0, `rgba(251, 191, 36, ${(alpha * 0.88).toFixed(3)})`);
+          pGrad.addColorStop(0.45, `rgba(251, 191, 36, ${(alpha * 0.34).toFixed(3)})`);
+          pGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+          ctx.fillStyle = pGrad;
+          ctx.beginPath();
+          ctx.arc(pocS.x, pocS.y, 6, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'bottom';
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+          ctx.shadowBlur = 4;
+          ctx.fillStyle = `rgba(251, 191, 36, ${(alpha * 0.80).toFixed(3)})`;
+          ctx.fillText('POC', pocS.x + 7, pocS.y - 6);
+          ctx.restore();
+        }
+
+        if (ui.chkGhosts.checked && alpha > 0.25) {
+          if (poc.type === 'ss') {
+            const c1 = worldToScreen(poc.sphereCenter1.x, poc.sphereCenter1.y);
+            const c2 = worldToScreen(poc.sphereCenter2.x, poc.sphereCenter2.y);
+            const e1 = worldToScreen(poc.sphereCenter1.x + poc.v1Before.vx * VECTOR_DRAW_SCALE, poc.sphereCenter1.y + poc.v1Before.vy * VECTOR_DRAW_SCALE);
+            const e2 = worldToScreen(poc.sphereCenter2.x + poc.v2Before.vx * VECTOR_DRAW_SCALE, poc.sphereCenter2.y + poc.v2Before.vy * VECTOR_DRAW_SCALE);
+            drawArrow(c1.x, c1.y, e1.x, e1.y, `rgba(125, 211, 252, ${(alpha * 0.28).toFixed(3)})`, 0.95, true, 5.5, false);
+            drawArrow(c2.x, c2.y, e2.x, e2.y, `rgba(253, 164, 175, ${(alpha * 0.28).toFixed(3)})`, 0.95, true, 5.5, false);
+          } else {
+            const c = worldToScreen(poc.sphereCenter1.x, poc.sphereCenter1.y);
+            const e = worldToScreen(poc.sphereCenter1.x + poc.v1Before.vx * VECTOR_DRAW_SCALE, poc.sphereCenter1.y + poc.v1Before.vy * VECTOR_DRAW_SCALE);
+            const col = poc.type === 'w1' ? `rgba(125, 211, 252, ${(alpha * 0.28).toFixed(3)})` : `rgba(253, 164, 175, ${(alpha * 0.28).toFixed(3)})`;
+            drawArrow(c.x, c.y, e.x, e.y, col, 0.95, true, 5.5, false);
+          }
+        }
+      }
+
+      function drawSpheres() {
+        const now = performance.now();
+
+        for (let i = 0; i < 2; i++) {
+          const s = spheres[i];
+          const p = worldToScreen(s.x, s.y);
+          const rPx = Math.max(4.5, s.r * viewScale);
+          const isHovered = hoverState && hoverState.index === i;
+          const isDragged = dragState && dragState.index === i;
+          const flashAge = (now - sphereFlash[i]) / 1000;
+          const flashBoost = flashAge < 0.18 ? 1 - flashAge / 0.18 : 0;
+
+          ctx.save();
+
+          // Sombra de contato realista projetada sobre a superfície fosca grafite
+          const shX = p.x + rPx * 0.14;
+          const shY = p.y + rPx * 0.20;
+          const shadow = ctx.createRadialGradient(shX, shY, rPx * 0.12, shX, shY, rPx * 1.18);
+          shadow.addColorStop(0, 'rgba(0, 0, 0, 0.50)');
+          shadow.addColorStop(0.62, 'rgba(0, 0, 0, 0.18)');
+          shadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = shadow;
+          ctx.beginPath();
+          ctx.arc(shX, shY, rPx * 1.18, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Reflexo de impacto muito sutil apenas no instante da colisão
+          if (flashBoost > 0.01) {
+            const auraR = rPx * (1.16 + flashBoost * 0.10);
+            const aura = ctx.createRadialGradient(p.x, p.y, rPx * 0.78, p.x, p.y, auraR);
+            if (i === 0) {
+              aura.addColorStop(0, `rgba(56, 189, 248, ${(flashBoost * 0.08).toFixed(3)})`);
+              aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            } else {
+              aura.addColorStop(0, `rgba(251, 113, 133, ${(flashBoost * 0.08).toFixed(3)})`);
+              aura.addColorStop(1, 'rgba(251, 113, 133, 0)');
+            }
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, auraR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Corpo esférico 3D realista
+          const grad = ctx.createRadialGradient(
+            p.x - rPx * 0.30,
+            p.y - rPx * 0.33,
+            rPx * 0.04,
+            p.x,
+            p.y,
+            rPx
+          );
+          if (i === 0) {
+            grad.addColorStop(0, '#e0f2fe');
+            grad.addColorStop(0.22, '#7dd3fc');
+            grad.addColorStop(0.56, '#0369a1');
+            grad.addColorStop(0.90, '#082f49');
+            grad.addColorStop(1, '#062136');
+          } else {
+            grad.addColorStop(0, '#ffe4e6');
+            grad.addColorStop(0.22, '#fda4af');
+            grad.addColorStop(0.56, '#be123c');
+            grad.addColorStop(0.90, '#4c0519');
+            grad.addColorStop(1, '#310410');
+          }
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, rPx, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
+          ctx.fill();
+
+          // Rebote difuso discreto (cáustica interna)
+          const caustic = ctx.createRadialGradient(
+            p.x + rPx * 0.36,
+            p.y + rPx * 0.36,
+            rPx * 0.05,
+            p.x + rPx * 0.32,
+            p.y + rPx * 0.32,
+            rPx * 0.62
+          );
+          caustic.addColorStop(0, i === 0 ? 'rgba(186, 230, 253, 0.22)' : 'rgba(254, 205, 211, 0.22)');
+          caustic.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = caustic;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, rPx, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Reflexo especular de softbox
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+          ctx.beginPath();
+          ctx.ellipse(p.x - rPx * 0.31, p.y - rPx * 0.34, rPx * 0.20, rPx * 0.11, -0.68, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Borda Fresnel sutil / destaque de foco ou impacto
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, rPx, 0, Math.PI * 2);
+          ctx.lineWidth = isDragged || isHovered ? 1.5 : 0.8;
+          ctx.strokeStyle =
+            flashBoost > 0.1
+              ? `rgba(255, 255, 255, ${(0.26 + flashBoost * 0.20).toFixed(3)})`
+              : isDragged || isHovered
+                ? 'rgba(255, 255, 255, 0.88)'
+                : 'rgba(255, 255, 255, 0.24)';
+          ctx.stroke();
+
+          // Rótulo central proporcional ao raio
+          if (rPx >= 7.5) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+            ctx.font = `700 ${Math.max(8, Math.round(rPx * 0.56))}px "Inter", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+            ctx.shadowBlur = 3;
+            ctx.fillText(s.label, p.x, p.y + 0.5);
+          }
+          ctx.restore();
+        }
+
+        // Vetores de velocidade finos e sutis desenhados acima das esferas
+        if (ui.chkVectors.checked) {
+          for (let i = 0; i < 2; i++) {
+            const s = spheres[i];
+            const p = worldToScreen(s.x, s.y);
+            const tip = worldToScreen(s.x + s.vx * VECTOR_DRAW_SCALE, s.y + s.vy * VECTOR_DRAW_SCALE);
+            const col = i === 0 ? 'rgba(125, 211, 252, 0.76)' : 'rgba(253, 164, 175, 0.76)';
+            const isInteracting = (hoverState && hoverState.index === i) || (dragState && dragState.index === i);
+            const showHandle = !running || isInteracting;
+            const speed = Math.hypot(s.vx, s.vy);
+            const label = isInteracting ? `${speed.toFixed(2)} m/s` : null;
+            drawArrow(p.x, p.y, tip.x, tip.y, col, 1.25, false, 7.0, showHandle, label, true);
+          }
+        }
+      }
+
+      function draw(fxDt = 0) {
+        ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+        drawStudioBackdrop();
+        drawArena();
+        drawTrails();
+        drawPredictiveAimLine();
+        drawImpactOrbs();
+        drawLastPOCAxesAndGhosts();
+        drawSparks(fxDt);
+        drawSpheres();
+      }
+
+      // -----------------------------------------------------------------------
+      // INTERAÇÃO DIRETA (MOUSE & TOQUE)
+      // -----------------------------------------------------------------------
+      function getPointerPos(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const src = evt.touches ? evt.touches[0] : evt;
+        return { x: src.clientX - rect.left, y: src.clientY - rect.top };
+      }
+
+      function hitTest(px, py) {
+        if (ui.chkVectors.checked) {
+          for (let i = 0; i < 2; i++) {
+            const s = spheres[i];
+            const tip = worldToScreen(s.x + s.vx * VECTOR_DRAW_SCALE, s.y + s.vy * VECTOR_DRAW_SCALE);
+            if (Math.hypot(px - tip.x, py - tip.y) <= 22) return { type: 'vel', index: i };
+          }
+        }
+        for (let i = 1; i >= 0; i--) {
+          const s = spheres[i];
+          const p = worldToScreen(s.x, s.y);
+          if (Math.hypot(px - p.x, py - p.y) <= Math.max(24, s.r * viewScale + 4)) {
+            return { type: 'pos', index: i };
+          }
+        }
+        return null;
+      }
+
+      function handlePointerDown(evt) {
+        unlockAudioIfNeeded();
+        if (controlsMenuOpen) {
+          setControlsMenuOpen(false);
+        } else {
+          ui.speedPopover.classList.add('hidden');
+          ui.btnSpeedToggle.setAttribute('aria-expanded', 'false');
+        }
+
+        const pos = getPointerPos(evt);
+        const hit = hitTest(pos.x, pos.y);
+        if (!hit) return;
+
+        if (evt.cancelable) evt.preventDefault();
+        hideDragHint();
+        dragState = { ...hit, wasRunning: running };
+        setRunning(false);
+        canvas.style.cursor = 'grabbing';
+        draw();
+      }
+
+      function handlePointerMove(evt) {
+        const pos = getPointerPos(evt);
+        if (!dragState) {
+          hoverState = hitTest(pos.x, pos.y);
+          canvas.style.cursor = hoverState ? (hoverState.type === 'vel' ? 'crosshair' : 'grab') : 'default';
+          return;
+        }
+
+        if (evt.cancelable) evt.preventDefault();
+        const w = screenToWorld(pos.x, pos.y);
+        const idx = dragState.index;
+        const s = spheres[idx];
+        const other = spheres[1 - idx];
+
+        if (dragState.type === 'pos') {
+          const dMax = arenaRadius - s.r - 0.01;
+          let nx = w.x;
+          let ny = w.y;
+          const dc = Math.hypot(nx, ny);
+          if (dc > dMax) { nx = (nx / dc) * dMax; ny = (ny / dc) * dMax; }
+
+          const dx = nx - other.x;
+          const dy = ny - other.y;
+          const dO = Math.hypot(dx, dy);
+          const minDist = s.r + other.r + 0.01;
+          if (dO < minDist) {
+            const ux = dO > 1e-9 ? dx / dO : 1;
+            const uy = dO > 1e-9 ? dy / dO : 0;
+            nx = other.x + ux * minDist;
+            ny = other.y + uy * minDist;
+            const cd = Math.hypot(nx, ny);
+            if (cd > dMax) { nx = (nx / cd) * dMax; ny = (ny / cd) * dMax; }
+          }
+          s.x = nx;
+          s.y = ny;
+          trails[idx] = [{ x: s.x, y: s.y }];
+        } else if (dragState.type === 'vel') {
+          const maxSpeed = 12;
+          let vx = (w.x - s.x) / VECTOR_DRAW_SCALE;
+          let vy = (w.y - s.y) / VECTOR_DRAW_SCALE;
+          const spd = Math.hypot(vx, vy);
+          if (spd > maxSpeed) { vx = (vx / spd) * maxSpeed; vy = (vy / spd) * maxSpeed; }
+          s.vx = vx;
+          s.vy = vy;
+        }
+
+        resetConservationBaseline();
+        syncVelocityInputs();
+        updateUI(true);
+        draw();
+      }
+
+      function handlePointerUp() {
+        if (!dragState) return;
+        const shouldResume = dragState.wasRunning;
+        dragState = null;
+        canvas.style.cursor = 'default';
+        if (shouldResume) {
+          lastFrameTimestamp = performance.now();
+          setRunning(true);
+        }
+        draw();
+      }
+
+      // -----------------------------------------------------------------------
+      // LOOP PRINCIPAL DE ANIMAÇÃO (COM BATIMENTO PARA O WATCHDOG)
+      // -----------------------------------------------------------------------
+      function animate(timestamp) {
+        if (lastFrameTimestamp === null) lastFrameTimestamp = timestamp;
+        const rawDt = Math.min(0.05, Math.max(0, (timestamp - lastFrameTimestamp) / 1000));
+        lastFrameTimestamp = timestamp;
+
+        try {
+          // Interpolação suave da câmara ao abrir/fechar o painel no desktop
+          const diffX = targetOffsetX - currentOffsetX;
+          if (Math.abs(diffX) > 0.25) {
+            currentOffsetX += diffX * Math.min(1, rawDt * 12);
+          } else {
+            currentOffsetX = targetOffsetX;
+          }
+
+          if (running && !dragState) {
+            stepSimulation(rawDt * timeScale);
+            updateUI(false);
+          }
+
+          draw(rawDt);
+          window.__SIM_FRAME_COUNT__ = (window.__SIM_FRAME_COUNT__ || 0) + 1;
+        } catch (err) {
+          if (!runtimeErrorReported) {
+            runtimeErrorReported = true;
+            if (typeof window.__SIM_REPORT_ERROR__ === 'function') {
+              window.__SIM_REPORT_ERROR__(err && err.message ? err.message : String(err));
+            }
+          }
+          return;
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      // -----------------------------------------------------------------------
+      // VINCULAÇÃO DE EVENTOS
+      // -----------------------------------------------------------------------
+      function bindEvents() {
+        window.addEventListener('pointerdown', unlockAudioIfNeeded, { once: true });
+
+        // Abrir/fechar painel lateral
+        ui.btnToggleDrawer.addEventListener('click', () => setDrawerOpen(!drawerOpen));
+        ui.btnCloseDrawer.addEventListener('click', () => setDrawerOpen(false));
+        ui.drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
+        ui.btnEnergyChip.addEventListener('click', () => setDrawerOpen(true, 'physics'));
+        ui.pocLiveChip.addEventListener('click', () => setDrawerOpen(true, 'poc'));
+
+        // Botão único expansível de controles no canto inferior direito
+        ui.btnControlsFab.addEventListener('click', (e) => {
+          e.stopPropagation();
+          unlockAudioIfNeeded();
+          setControlsMenuOpen(!controlsMenuOpen);
+        });
+        ui.controlsFabWrap.addEventListener('click', (e) => e.stopPropagation());
+
+        // Abas do painel
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+        });
+
+        // Controles de reprodução
+        ui.btnPlayPause.addEventListener('click', () => {
+          unlockAudioIfNeeded();
+          lastFrameTimestamp = performance.now();
+          setRunning(!running);
+        });
+        ui.btnNextPOC.addEventListener('click', jumpToNextPOC);
+        ui.btnStep.addEventListener('click', () => {
+          unlockAudioIfNeeded();
+          setRunning(false);
+          stepSimulation(1 / 60);
+          updateUI(true);
+          draw();
+        });
+        ui.btnReset.addEventListener('click', () => {
+          if (PRESETS[currentPresetKey]) loadPreset(currentPresetKey);
+          else generateRandomScenario();
+          showToast('Simulação reiniciada');
+        });
+        ui.btnClearTrails.addEventListener('click', () => {
+          trails = [[{ x: spheres[0].x, y: spheres[0].y }], [{ x: spheres[1].x, y: spheres[1].y }]];
+          pocHistory = [];
+          impactOrbs = [];
+          sparks = [];
+          lastPOC = null;
+          selectedPOC = null;
+          hidePOCLiveChip();
+          renderPOCInspector();
+          renderPOCHistoryList();
+          draw();
+          showToast('Rastros e marcas limpos');
+        });
+
+        // Popover de escala temporal
+        ui.btnSpeedToggle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const willOpen = ui.speedPopover.classList.contains('hidden');
+          ui.speedPopover.classList.toggle('hidden', !willOpen);
+          ui.btnSpeedToggle.setAttribute('aria-expanded', String(willOpen));
+        });
+        ui.speedPopover.addEventListener('click', (e) => e.stopPropagation());
+
+        function setTimeScaleValue(val) {
+          timeScale = Math.max(0.1, Math.min(3.0, val));
+          ui.sliderTimeScale.value = timeScale.toFixed(1);
+          const label = `${Math.abs((timeScale % 0.5) - 0.25) < 0.02 ? timeScale.toFixed(2) : timeScale.toFixed(1)}×`;
+          ui.timeScaleVal.textContent = label;
+          ui.timeScalePopoverVal.textContent = label;
+          document.querySelectorAll('.ts-quick').forEach((b) => {
+            const match = Math.abs(parseFloat(b.dataset.timescale) - timeScale) < 0.03;
+            b.classList.toggle('bg-white/15', match);
+            b.classList.toggle('text-white', match);
+            b.classList.toggle('border-white/30', match);
+            b.classList.toggle('bg-white/5', !match);
+            b.classList.toggle('text-neutral-400', !match);
+            b.classList.toggle('border-white/10', !match);
+          });
+        }
+
+        ui.sliderTimeScale.addEventListener('input', () => setTimeScaleValue(parseFloat(ui.sliderTimeScale.value)));
+        document.querySelectorAll('.ts-quick').forEach((btn) => {
+          btn.addEventListener('click', () => setTimeScaleValue(parseFloat(btn.dataset.timescale)));
+        });
+
+        // Fecha o menu de controles / popover de velocidade ao clicar fora
+        document.addEventListener('click', () => {
+          if (!ui.speedPopover.classList.contains('hidden')) {
+            ui.speedPopover.classList.add('hidden');
+            ui.btnSpeedToggle.setAttribute('aria-expanded', 'false');
+          }
+          if (controlsMenuOpen) {
+            setControlsMenuOpen(false);
+          }
+        });
+
+        // Som e Volume
+        ui.btnToggleSound.addEventListener('click', toggleSound);
+        ui.sliderVolume.addEventListener('input', () => {
+          const pct = parseInt(ui.sliderVolume.value, 10);
+          masterVolume = pct / 100;
+          ui.valVolume.textContent = `${pct}%`;
+          if (masterGain) masterGain.volume.value = volumeToDb(masterVolume);
+        });
+        ui.btnTestSound.addEventListener('click', async () => {
+          soundEnabled = true;
+          await unlockAudioIfNeeded();
+          updateSoundButtonUI();
+          playCollisionSound('ss', 12, 0.325);
+        });
+
+        // Cenários
+        ui.btnRandom.addEventListener('click', generateRandomScenario);
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            loadPreset(btn.dataset.preset);
+            showToast(`Cenário: ${PRESETS[btn.dataset.preset].name}`);
+          });
+        });
+
+        // Raio do círculo limite
+        ui.sliderArenaR.addEventListener('input', () => {
+          const val = parseFloat(ui.sliderArenaR.value);
+          const minAllowed = Math.max(spheres[0].r + spheres[1].r + 0.4, 2.5);
+          arenaRadius = Math.max(val, minAllowed);
+          if (val < minAllowed) {
+            ui.sliderArenaR.value = arenaRadius.toFixed(1);
+            showToast('Raio mínimo atingido para acomodar as duas esferas');
+          }
+          ui.valArenaR.textContent = `${arenaRadius.toFixed(2)} m`;
+          enforceGeometricConstraints();
+          resizeCanvas();
+        });
+
+        // Controles das Esferas 1 e 2
+        function bindSphereControls(idx, sliderM, valM, sliderR, valR, inpVx, inpVy, btnApply, summaryMeta) {
+          const updateMeta = () => {
+            summaryMeta.textContent = `m = ${spheres[idx].m.toFixed(1)} kg · r = ${formatRadius(spheres[idx].r)}`;
+          };
+          sliderM.addEventListener('input', () => {
+            spheres[idx].m = parseFloat(sliderM.value);
+            valM.textContent = `${spheres[idx].m.toFixed(1)} kg`;
+            updateMeta();
+            resetConservationBaseline();
+            updateUI(true);
+          });
+          sliderR.addEventListener('input', () => {
+            const desired = parseFloat(sliderR.value);
+            const maxAllowed = Math.max(0.10, arenaRadius * 0.9 - spheres[1 - idx].r);
+            const finalR = Math.min(desired, maxAllowed);
+            spheres[idx].r = finalR;
+            if (desired > maxAllowed) {
+              sliderR.value = finalR.toFixed(3);
+              showToast('Raio limitado para caber dentro do círculo');
+            }
+            valR.textContent = formatRadius(finalR);
+            updateMeta();
+            enforceGeometricConstraints();
+            updateUI(true);
+            draw();
+          });
+          btnApply.addEventListener('click', () => {
+            const vx = parseFloat(inpVx.value);
+            const vy = parseFloat(inpVy.value);
+            if (!Number.isFinite(vx) || !Number.isFinite(vy)) {
+              showToast('Informe valores numéricos válidos');
+              return;
+            }
+            spheres[idx].vx = Math.max(-15, Math.min(15, vx));
+            spheres[idx].vy = Math.max(-15, Math.min(15, vy));
+            resetConservationBaseline();
+            syncVelocityInputs();
+            updateUI(true);
+            draw();
+            showToast(`Velocidade aplicada na Esfera ${idx + 1}`);
+          });
+        }
+
+        bindSphereControls(0, ui.sliderM1, ui.valM1, ui.sliderR1, ui.valR1, ui.inputVx1, ui.inputVy1, ui.btnApplyV1, ui.e1SummaryMeta);
+        bindSphereControls(1, ui.sliderM2, ui.valM2, ui.sliderR2, ui.valR2, ui.inputVx2, ui.inputVy2, ui.btnApplyV2, ui.e2SummaryMeta);
+
+        // Opções visuais
+        ui.sliderTrailLen.addEventListener('input', () => {
+          maxTrailLen = parseInt(ui.sliderTrailLen.value, 10);
+          ui.valTrailLen.textContent = `${maxTrailLen} vértices`;
+        });
+        [ui.chkVectors, ui.chkPOCAxes, ui.chkGhosts, ui.chkPOCHistory, ui.chkTrails, ui.chkGrid].forEach((el) => {
+          el.addEventListener('change', draw);
+        });
+
+        // Copiar dados do POC selecionado (execCommand para compatibilidade com iframe)
+        ui.btnCopyPOC.addEventListener('click', () => {
+          const poc = selectedPOC || lastPOC;
+          if (!poc) {
+            showToast('Nenhum POC registrado ainda');
+            return;
+          }
+          const lines = [
+            `=== POC #${poc.id || ''} (${poc.label}) ===`,
+            `t = ${poc.time.toFixed(4)} s`,
+            `Coordenada POC = (${poc.x.toFixed(4)}, ${poc.y.toFixed(4)}) m`,
+            `Vetor Normal unitário n̂ = (${poc.nx.toFixed(4)}, ${poc.ny.toFixed(4)})`,
+            `Impulso |J| = ${poc.impulse.toFixed(4)} N·s`,
+            `Ângulo com a normal = ${poc.angleDeg.toFixed(2)}°`,
+            `E1: vn ${poc.v1nBefore.toFixed(3)} -> ${poc.v1nAfter.toFixed(3)} m/s | vt ${poc.v1tBefore.toFixed(3)} -> ${poc.v1tAfter.toFixed(3)} m/s`,
+          ];
+          if (poc.type === 'ss') {
+            lines.push(`E2: vn ${poc.v2nBefore.toFixed(3)} -> ${poc.v2nAfter.toFixed(3)} m/s | vt ${poc.v2tBefore.toFixed(3)} -> ${poc.v2tAfter.toFixed(3)} m/s`);
+          }
+          const ta = document.createElement('textarea');
+          ta.value = lines.join('\n');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            showToast('Dados do POC copiados!');
+          } catch (err) {
+            showToast('Não foi possível copiar automaticamente');
+          }
+          document.body.removeChild(ta);
+        });
+
+        // Pointer no Canvas
+        canvas.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('mousemove', handlePointerMove);
+        window.addEventListener('mouseup', handlePointerUp);
+        canvas.addEventListener('touchstart', handlePointerDown, { passive: false });
+        window.addEventListener('touchmove', handlePointerMove, { passive: false });
+        window.addEventListener('touchend', handlePointerUp);
+        window.addEventListener('touchcancel', handlePointerUp);
+
+        // Atalhos de teclado
+        window.addEventListener('keydown', (evt) => {
+          const tag = document.activeElement?.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+          if (evt.code === 'Space') {
+            evt.preventDefault();
+            unlockAudioIfNeeded();
+            lastFrameTimestamp = performance.now();
+            setRunning(!running);
+          } else if (evt.key.toLowerCase() === 'p') {
+            jumpToNextPOC();
+          } else if (evt.code === 'ArrowRight') {
+            unlockAudioIfNeeded();
+            setRunning(false);
+            stepSimulation(1 / 60);
+            updateUI(true);
+            draw();
+          } else if (evt.key.toLowerCase() === 'r') {
+            if (PRESETS[currentPresetKey]) loadPreset(currentPresetKey);
+            else generateRandomScenario();
+          } else if (evt.key.toLowerCase() === 'm') {
+            toggleSound();
+          } else if (evt.code === 'Escape') {
+            if (!ui.speedPopover.classList.contains('hidden')) {
+              ui.speedPopover.classList.add('hidden');
+              ui.btnSpeedToggle.setAttribute('aria-expanded', 'false');
+            } else if (controlsMenuOpen) {
+              setControlsMenuOpen(false);
+            } else if (drawerOpen) {
+              setDrawerOpen(false);
+            }
+          }
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
+        if (typeof ResizeObserver !== 'undefined') {
+          const ro = new ResizeObserver(resizeCanvas);
+          ro.observe(canvasContainer);
+          ro.observe(ui.topBar);
+          ro.observe(ui.controlsFabWrap);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // INICIALIZAÇÃO IMEDIATA E RESILIENTE
+      // -----------------------------------------------------------------------
+      function initApp() {
+        if (appInitialized) return;
+        appInitialized = true;
+        try {
+          updateSoundButtonUI();
+          bindEvents();
+          loadPreset('oblique');
+          setRunning(true);
+          scheduleDragHintFade();
+          lastFrameTimestamp = performance.now();
+          requestAnimationFrame(animate);
+        } catch (err) {
+          console.error('Erro ao iniciar o simulador:', err);
+          if (typeof window.__SIM_REPORT_ERROR__ === 'function') {
+            window.__SIM_REPORT_ERROR__(err && err.message ? err.message : String(err));
+          }
+          showToast('Erro ao inicializar a simulação.');
+        }
+      }
+
+      // Inicia assim que o DOM estiver pronto (não trava esperando CDNs/fontes)
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initApp);
+      } else {
+        initApp();
+      }
+      window.addEventListener('load', () => {
+        if (!appInitialized) initApp();
+        else resizeCanvas();
+      });
+    })();
+  </script>
+</body>
+</html>

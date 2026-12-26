@@ -1,0 +1,1122 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Zoom por pinça desativado: o gesto conflita com o arraste das esferas -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Simulador de Colisões Elásticas</title>
+    <meta
+      name="description"
+      content="Simulador interativo de colisões elásticas em que cada toque é calculado no instante exato. Funciona offline."
+    />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Colisões" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <!-- CAMADA 0: PALCO DA SIMULAÇÃO EM TELA CHEIA -->
+    <div id="canvasContainer">
+      <canvas
+        id="simCanvas"
+        aria-label="Canvas interativo de colisões entre esferas dentro de um círculo"
+      ></canvas>
+    </div>
+
+    <!-- CAMADA 1: HUD MINIMALISTA FLUTUANTE -->
+    <div id="hudLayer" class="pointer-events-none fixed inset-0 z-20">
+      <h1 class="sr-only">Colisões</h1>
+      <!-- Os dois botões do canto superior direito -->
+      <div
+        id="topBar"
+        class="pointer-events-none absolute top-0 inset-x-0 z-10 flex justify-end gap-2 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pt-4 sm:pr-4 hud-shift"
+      >
+        <div id="controlsFabWrap" class="pointer-events-auto relative">
+          <button
+            id="btnControlsFab"
+            type="button"
+            title="Pausa, velocidade e som"
+            aria-label="Abrir controles"
+            aria-expanded="false"
+            aria-controls="controlsMenuStack"
+            class="glass round-btn"
+          >
+            <svg
+              id="controlsIconOpen"
+              class="fab-icon fab-icon-open size-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M4 7h9m4 0h3M4 12h3m4 0h9M4 17h11m4 0h1" stroke-linecap="round" />
+              <circle cx="15" cy="7" r="2" />
+              <circle cx="9" cy="12" r="2" />
+              <circle cx="17" cy="17" r="2" />
+            </svg>
+            <svg
+              id="controlsIconClose"
+              class="fab-icon fab-icon-close size-5 absolute pointer-events-none"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+            >
+              <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+            </svg>
+          </button>
+          <div
+            id="controlsMenuStack"
+            aria-label="Controles da simulação"
+            inert
+            class="glass glass-panel controls-menu-closed absolute top-full right-0 mt-2 w-60 rounded-[28px] p-2"
+          >
+            <button
+              id="btnPlayPause"
+              type="button"
+              title="Executar ou pausar (Espaço)"
+              class="menu-row"
+            >
+              <svg
+                id="playIcon"
+                class="size-[18px] shrink-0 hidden"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <path d="M8 5v14l11-7z" /></svg
+              ><svg
+                id="pauseIcon"
+                class="size-[18px] shrink-0"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg
+              ><span id="playPauseLabel">Pausar</span>
+            </button>
+            <button
+              id="btnNextPOC"
+              type="button"
+              title="Saltar exatamente para o próximo toque (P)"
+              class="menu-row"
+            >
+              <svg
+                class="size-[18px] shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+              >
+                <circle cx="12" cy="12" r="3" fill="currentColor" />
+                <path d="M5 12h4m6 0h4M12 5v4m0 6v4" stroke-linecap="round" /></svg
+              ><span>Próximo toque</span>
+            </button>
+            <button id="btnStep" type="button" title="Avançar 1/60 s (→)" class="menu-row">
+              <svg
+                class="size-[18px] shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+              >
+                <path d="M6 6l8 6-8 6V6z" fill="currentColor" />
+                <path d="M18 6v12" stroke-linecap="round" /></svg
+              ><span>Avançar um passo</span>
+            </button>
+            <button
+              id="btnReset"
+              type="button"
+              title="Reiniciar cenário atual (R)"
+              class="menu-row"
+            >
+              <svg
+                class="size-[18px] shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+              >
+                <path
+                  d="M3 12a9 9 0 1 0 3-6.7L3 8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round" /></svg
+              ><span>Reiniciar</span>
+            </button>
+            <button
+              id="btnClearTrails"
+              type="button"
+              title="Limpar rastros e marcas de toque"
+              class="menu-row"
+            >
+              <svg
+                class="size-[18px] shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path
+                  d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                /></svg
+              ><span>Limpar rastros</span>
+            </button>
+            <button
+              id="btnToggleSound"
+              type="button"
+              title="Ligar ou desligar o som (M)"
+              class="menu-row"
+            >
+              <svg
+                id="soundOnIcon"
+                class="size-[18px] shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" /></svg
+              ><svg
+                id="soundOffIcon"
+                class="size-[18px] shrink-0 hidden"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" /></svg
+              ><span id="soundLabel">Som</span>
+            </button>
+            <div class="mt-1 px-3 pt-2 pb-2.5">
+              <div class="mb-2.5 flex justify-between text-[13px]">
+                <span class="text-neutral-300">Velocidade</span>
+                <span id="timeScaleVal" class="font-medium tabular-nums">1.0×</span>
+              </div>
+              <input
+                id="sliderTimeScale"
+                type="range"
+                min="0.1"
+                max="3.0"
+                step="0.1"
+                value="1.0"
+                aria-label="Velocidade do tempo"
+              />
+              <div class="segmented mt-3 grid-cols-4">
+                <button data-timescale="0.25" type="button" class="ts-quick">0.25×</button>
+                <button data-timescale="0.5" type="button" class="ts-quick">0.5×</button>
+                <button data-timescale="1.0" type="button" class="ts-quick">1×</button>
+                <button data-timescale="2.0" type="button" class="ts-quick">2×</button>
+              </div>
+              <div class="mt-3 flex justify-between text-[13px] text-neutral-400">
+                <span>Tempo</span><span id="timeBadge" class="tabular-nums">0.000 s</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button
+          id="btnToggleDrawer"
+          type="button"
+          title="Ajustes, cenários e dados"
+          aria-label="Abrir painel"
+          aria-expanded="false"
+          aria-controls="inspectorDrawer"
+          class="glass round-btn pointer-events-auto"
+        >
+          <svg
+            class="size-[18px] shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Aparece quando a simulação para num toque -->
+      <button
+        id="pocLiveChip"
+        type="button"
+        class="pointer-events-auto hidden absolute top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] sm:top-4 left-1/2 -translate-x-1/2 max-w-[calc(100vw-24px)] glass btn-sim h-11 items-center gap-3 rounded-full px-4 text-[13px] whitespace-nowrap hud-shift-center"
+      >
+        <span id="pocLiveChipText" class="truncate tabular-nums"></span>
+        <span class="font-semibold">Ver dados</span>
+      </button>
+
+      <!-- Dica do início, que some sozinha -->
+      <div
+        id="dragHint"
+        class="pointer-events-none absolute top-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)] sm:top-7 left-1/2 -translate-x-1/2 text-[13px] text-neutral-400 whitespace-nowrap transition-opacity duration-500 hud-shift-center"
+      >
+        Arraste uma esfera para movê-la
+      </div>
+
+      <!-- Placar: linhas restantes de cada esfera -->
+      <div
+        id="scoreboard"
+        class="hidden pointer-events-none absolute bottom-[max(1.1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 glass h-12 items-center gap-1 rounded-full px-2 hud-shift-center"
+      ></div>
+
+      <!-- Fim de partida -->
+      <div
+        id="resultCard"
+        role="status"
+        class="hidden pointer-events-auto absolute top-1/2 left-1/2 -translate-1/2 w-68 rounded-[36px] glass glass-panel p-6 text-center hud-shift-center"
+      >
+        <div class="body-dot mx-auto mb-3 size-9!"></div>
+        <h2 id="resultTitle" class="text-lg font-semibold tracking-tight text-white"></h2>
+        <p id="resultDetail" class="mt-1 text-xs text-neutral-400 tabular-nums"></p>
+        <div class="mt-4 grid gap-2">
+          <button id="btnNewRound" type="button" class="btn-pill btn-primary h-11">
+            Nova partida
+          </button>
+          <button id="btnReplay" type="button" class="btn-pill h-11">Rever esta</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- BACKDROP DO BOTTOM SHEET (SOMENTE MOBILE) -->
+    <div
+      id="drawerBackdrop"
+      class="hidden lg:hidden fixed inset-0 z-30 bg-black/55 backdrop-blur-[2px] transition-opacity"
+    ></div>
+
+    <!-- CAMADA 2: PAINEL LATERAL CATEGORIZADO (COLAPSADO POR PADRÃO) -->
+    <aside
+      id="inspectorDrawer"
+      aria-label="Painel de controles, parâmetros, física e POC"
+      inert
+      class="drawer-closed fixed z-40 glass glass-drawer flex flex-col overflow-hidden inset-x-2 bottom-2 max-h-[82dvh] rounded-[36px] pb-[env(safe-area-inset-bottom)] sm:max-w-[520px] sm:mx-auto lg:mx-0 lg:max-w-none lg:inset-x-auto lg:top-3 lg:right-3 lg:bottom-3 lg:max-h-none lg:w-[364px] xl:w-[392px] lg:pb-0"
+    >
+      <!-- Puxador visual (apenas mobile) -->
+      <div class="lg:hidden flex justify-center pt-2 pb-1">
+        <div class="w-10 h-1 rounded-full bg-white/20"></div>
+      </div>
+
+      <!-- Cabeçalho do Painel -->
+      <div class="flex shrink-0 items-center gap-2 px-5 pt-3 pb-3 lg:pt-5">
+        <h2 class="mr-auto text-lg font-semibold tracking-tight">Ajustes</h2>
+        <button
+          id="btnEnergyChip"
+          type="button"
+          title="Precisão da conta de energia (ver cálculos)"
+          class="btn-pill btn-small"
+        >
+          <span class="font-normal text-neutral-300">Erro</span>
+          <span id="headerEnergyErr" class="tabular-nums">0.00000%</span>
+        </button>
+        <button
+          id="btnCloseDrawer"
+          type="button"
+          title="Fechar painel (Esc)"
+          aria-label="Fechar painel"
+          class="btn-pill size-9 px-0"
+        >
+          <svg
+            class="size-[18px] shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+          >
+            <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Navegação Categorizada (5 abas limpas neutras) -->
+      <nav
+        class="segmented mx-4 mb-3 shrink-0 grid-cols-5 rounded-[26px]"
+        aria-label="Categorias do painel"
+      >
+        <button type="button" data-tab="bodies" aria-pressed="true" class="tab-btn tab-active">
+          <svg
+            class="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="9" cy="12" r="4.5" />
+            <circle cx="16.5" cy="12" r="3" />
+          </svg>
+          <span>Corpos</span>
+        </button>
+        <button type="button" data-tab="presets" aria-pressed="false" class="tab-btn">
+          <svg
+            class="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Cenários</span>
+        </button>
+        <button type="button" data-tab="physics" aria-pressed="false" class="tab-btn">
+          <svg
+            class="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M4 18l4-8 4 5 4-9 4 12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Física</span>
+        </button>
+        <button type="button" data-tab="poc" aria-pressed="false" class="tab-btn">
+          <svg
+            class="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v4m0 10v4M3 12h4m10 0h4" stroke-linecap="round" />
+          </svg>
+          <span>POC</span>
+        </button>
+        <button type="button" data-tab="config" aria-pressed="false" class="tab-btn">
+          <svg
+            class="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+            />
+          </svg>
+          <span>Config.</span>
+        </button>
+      </nav>
+
+      <!-- Conteúdo Rolável das Categorias -->
+      <div class="flex-1 overflow-y-auto custom-scroll px-4 pb-5 space-y-3">
+        <!-- ABA 1: CORPOS (ARENA + ESFERAS EM ACCORDION) -->
+        <div id="tab-bodies" class="tab-panel space-y-3">
+          <!-- Raio da Arena -->
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label for="sliderArenaR" class="text-[13px] font-semibold text-neutral-100"
+                >Raio do Círculo Limite (R)</label
+              >
+              <span id="valArenaR" class="text-[13px] text-neutral-200 font-semibold tabular-nums"
+                >5.00 m</span
+              >
+            </div>
+            <input id="sliderArenaR" type="range" min="3.0" max="8.0" step="0.1" value="5.0" />
+          </div>
+
+          <!-- Material -->
+          <div class="card p-4 space-y-3">
+            <h3 class="text-[13px] font-semibold text-neutral-100">Material</h3>
+            <div>
+              <div class="flex justify-between text-[13px] mb-1">
+                <label for="sliderRestitution" class="text-neutral-400">Elasticidade (e)</label>
+                <span id="valRestitution" class="text-neutral-200 tabular-nums"></span>
+              </div>
+              <input
+                id="sliderRestitution"
+                type="range"
+                min="0.5"
+                max="1"
+                step="0.01"
+                class="accent-neutral-thumb"
+              />
+            </div>
+            <div>
+              <div class="flex justify-between text-[13px] mb-1">
+                <label for="sliderFriction" class="text-neutral-400">Atrito (μ)</label>
+                <span id="valFriction" class="text-neutral-200 tabular-nums"></span>
+              </div>
+              <input
+                id="sliderFriction"
+                type="range"
+                min="0"
+                max="0.6"
+                step="0.01"
+                class="accent-neutral-thumb"
+              />
+            </div>
+            <p class="text-[12px] text-neutral-400 leading-relaxed">
+              Com elasticidade 1, a batida devolve toda a energia. O atrito faz as esferas girarem
+              nos toques de lado e consome um pouco de energia.
+            </p>
+          </div>
+
+          <div id="bodyCards" class="space-y-3"></div>
+          <template id="bodyTemplate">
+            <details class="body-card">
+              <summary
+                class="px-4 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+              >
+                <div class="flex items-center gap-2.5">
+                  <span class="body-dot"></span>
+                  <div>
+                    <h3 data-field="name" class="text-[13px] font-semibold text-neutral-100"></h3>
+                    <p data-field="summary" class="text-[12px] text-neutral-400"></p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span data-field="speed" class="text-[13px] text-neutral-200 tabular-nums"></span>
+                  <svg
+                    class="accordion-chevron w-4 h-4 text-neutral-400"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </div>
+              </summary>
+              <div class="body-fields px-4 pb-3.5 pt-3 space-y-3">
+                <div>
+                  <div class="flex justify-between text-[13px] mb-1">
+                    <span class="text-neutral-400">Massa</span>
+                    <span data-field="massValue" class="text-neutral-200 tabular-nums"></span>
+                  </div>
+                  <input
+                    data-field="mass"
+                    type="range"
+                    min="0.5"
+                    max="20"
+                    step="0.5"
+                    class="accent-body-thumb"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[13px] mb-1">
+                    <span class="text-neutral-400">Raio</span>
+                    <span data-field="radiusValue" class="text-neutral-200 tabular-nums"></span>
+                  </div>
+                  <input
+                    data-field="radius"
+                    type="range"
+                    min="0.10"
+                    max="0.90"
+                    step="0.005"
+                    class="accent-body-thumb"
+                  />
+                </div>
+                <div class="flex justify-between text-[13px]">
+                  <span class="text-neutral-400">Rotação</span>
+                  <span data-field="spin" class="text-neutral-200 tabular-nums"></span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="block">
+                    <span class="text-[12px] text-neutral-400 block mb-1">Vel. X (m/s)</span>
+                    <input data-field="vx" type="number" step="0.5" class="body-number" />
+                  </label>
+                  <label class="block">
+                    <span class="text-[12px] text-neutral-400 block mb-1">Vel. Y (m/s)</span>
+                    <input data-field="vy" type="number" step="0.5" class="body-number" />
+                  </label>
+                </div>
+                <button data-field="apply" type="button" class="btn-pill h-11 w-full">
+                  Aplicar velocidade
+                </button>
+              </div>
+            </details>
+          </template>
+        </div>
+
+        <!-- ABA 2: CENÁRIOS PRONTOS -->
+        <div id="tab-presets" class="tab-panel hidden space-y-3">
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[13px] font-semibold text-neutral-100">Cenários</h3>
+              <button id="btnRandom" type="button" class="btn-pill btn-small">
+                Sortear posições
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              <button data-preset="survival" type="button" class="preset-btn">
+                <div class="text-[13px] font-semibold text-neutral-100">
+                  Últimas Linhas (4 esferas)
+                </div>
+                <div class="text-[12px] text-neutral-400 mt-0.5">
+                  Cada toque na parede prende 3 linhas. Quem perde todas some, e a última vence
+                </div>
+              </button>
+              <p class="pt-2 text-[12px] font-semibold text-neutral-400">
+                Experimentos com 2 esferas
+              </p>
+              <button data-preset="oblique" type="button" class="preset-btn">
+                <div class="text-[13px] font-semibold text-neutral-100">Colisão Oblíqua</div>
+                <div class="text-[12px] text-neutral-400 mt-0.5">
+                  Troca parcial de momento com ângulo não-nulo no POC
+                </div>
+              </button>
+              <button data-preset="headon" type="button" class="preset-btn">
+                <div class="text-[13px] font-semibold text-neutral-100">Frontal (m₁ = m₂)</div>
+                <div class="text-[12px] text-neutral-400 mt-0.5">
+                  As esferas trocam integralmente suas velocidades
+                </div>
+              </button>
+              <button data-preset="heavyLight" type="button" class="preset-btn">
+                <div class="text-[13px] font-semibold text-neutral-100">Massa 10:1</div>
+                <div class="text-[12px] text-neutral-400 mt-0.5">
+                  Esfera pesada (10 kg) praticamente inabalável vs leve (1 kg)
+                </div>
+              </button>
+              <button data-preset="grazing" type="button" class="preset-btn">
+                <div class="text-[13px] font-semibold text-neutral-100">Tangencial (Raspão)</div>
+                <div class="text-[12px] text-neutral-400 mt-0.5">
+                  Grande componente v<sub>t</sub> preservada e leve desvio normal
+                </div>
+              </button>
+              <button data-preset="symmetric" type="button" class="preset-btn">
+                <div class="text-[13px] font-semibold text-neutral-100">
+                  Dança Simétrica (Múltiplos toques na parede)
+                </div>
+                <div class="text-[12px] text-neutral-400 mt-0.5">
+                  Trajetórias espelhadas com momento linear total nulo
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="card p-4 space-y-1.5">
+            <h3 class="text-[13px] font-semibold text-neutral-200">Manipulação Direta no Palco</h3>
+            <ul class="text-[13px] text-neutral-400 space-y-1.5 leading-relaxed">
+              <li>
+                • <strong class="text-neutral-200">Arraste uma esfera</strong> para reposicioná-la
+                dentro do círculo sem sobreposição.
+              </li>
+              <li>
+                • <strong class="text-neutral-200">Arraste a ponta do vetor</strong> para mirar e
+                ajustar a velocidade. Uma prévia pontilhada mostra o próximo POC.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- ABA 3: FÍSICA, INVARIANTES E EQUAÇÕES -->
+        <div id="tab-physics" class="tab-panel hidden space-y-3">
+          <!-- Invariantes de Conservação -->
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[13px] font-semibold text-neutral-100">Invariantes do Sistema</h3>
+              <span class="text-[12px] text-neutral-400">balanço fechado</span>
+            </div>
+
+            <div class="space-y-2 text-[13px]">
+              <div class="tile flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[12px] text-neutral-400">
+                    Energia Cinética (translação + rotação)
+                  </div>
+                  <div id="telKE" class="text-sm font-semibold text-neutral-100 tabular-nums">
+                    0.0000 J
+                  </div>
+                </div>
+                <div class="text-right">
+                  <div class="text-[12px] text-neutral-400">Erro de conta</div>
+                  <div
+                    id="telKEErr"
+                    class="text-[13px] font-semibold text-neutral-100 tabular-nums"
+                  >
+                    0.000000%
+                  </div>
+                </div>
+              </div>
+
+              <div class="tile flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[12px] text-neutral-400">Momento Angular (L<sub>z</sub>)</div>
+                  <div id="telLz" class="text-sm font-semibold text-neutral-100 tabular-nums">
+                    0.0000 kg·m²/s
+                  </div>
+                </div>
+                <div class="text-right">
+                  <div class="text-[12px] text-neutral-400">Erro de conta</div>
+                  <div
+                    id="telLzErr"
+                    class="text-[13px] font-semibold text-neutral-100 tabular-nums"
+                  >
+                    0.000000%
+                  </div>
+                </div>
+              </div>
+
+              <div class="tile">
+                <div class="text-[12px] text-neutral-400 mb-0.5">Dissipada em atrito e calor</div>
+                <div id="telDissipated" class="text-[13px] text-neutral-200 tabular-nums">
+                  0.0000 J
+                </div>
+                <div class="text-[12px] text-neutral-400 mt-2 mb-0.5">
+                  Momento Linear Instantâneo (P = Σ m·v)
+                </div>
+                <div id="telMomentum" class="text-[13px] text-neutral-200 tabular-nums">
+                  (0.00, 0.00) kg·m/s
+                </div>
+                <div class="text-[12px] text-neutral-400 mt-1">
+                  Conservado entre esferas; varia nas batidas com a parede rígida.
+                </div>
+              </div>
+            </div>
+
+            <!-- Contadores (cor usada para identificar cada tipo de evento) -->
+            <div class="grid grid-cols-3 gap-2 pt-1 text-center">
+              <div class="tile">
+                <div id="countSpheres" class="text-sm font-semibold text-neutral-100 tabular-nums">
+                  0
+                </div>
+                <div class="text-[12px] text-neutral-400">Entre esferas</div>
+              </div>
+              <div class="tile">
+                <div id="countWall" class="text-sm font-semibold text-neutral-100 tabular-nums">
+                  0
+                </div>
+                <div class="text-[12px] text-neutral-400">Na parede</div>
+              </div>
+              <div class="tile">
+                <div id="countCuts" class="text-sm font-semibold text-neutral-100 tabular-nums">
+                  0
+                </div>
+                <div class="text-[12px] text-neutral-400">Linhas cortadas</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modelo Matemático Real (guardado em accordion) -->
+          <details class="card overflow-hidden">
+            <summary
+              class="px-4 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+            >
+              <span class="text-[13px] font-semibold text-neutral-200"
+                >Modelo Matemático Real (Equações)</span
+              >
+              <svg
+                class="accordion-chevron w-4 h-4 text-neutral-400"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </summary>
+            <div class="px-4 pb-3.5 pt-1 space-y-2.5 text-[13px] text-neutral-300 leading-relaxed">
+              <div>
+                <span class="font-semibold text-neutral-100">1. Tempo exato até o POC (CCD):</span>
+                <p class="text-[12px] tile mt-1">
+                  ‖Δp + t·Δv‖² = (r₁ + r₂)²<br />
+                  a·t² + 2b·t + c = 0 (raiz de Citardauq sem cancelamento)
+                </p>
+              </div>
+              <div>
+                <span class="font-semibold text-neutral-100"
+                  >2. Desvio Esfera ↔ Esfera (n̂ pelo POC):</span
+                >
+                <p class="text-[12px] tile mt-1">
+                  n̂ = (p₂ − p₁) / ‖p₂ − p₁‖<br />
+                  μ = (m₁·m₂) / (m₁ + m₂) &nbsp;|&nbsp; J = −(1+e)·μ·(Δv·n̂)<br />
+                  v₁′ = v₁ − (J/m₁)·n̂ &nbsp;|&nbsp; v₂′ = v₂ + (J/m₂)·n̂
+                </p>
+                <p class="text-[12px] text-neutral-400 mt-1">
+                  O atrito age na tangente e tenta parar o deslizamento, até o limite μ·J. É ele que
+                  altera v<sub>t</sub> e põe as esferas para girar.
+                </p>
+              </div>
+              <div>
+                <span class="font-semibold text-neutral-100">3. Reflexão na Parede Circular:</span>
+                <p class="text-[12px] tile mt-1">
+                  n̂ = p / ‖p‖ &nbsp;&nbsp;|&nbsp;&nbsp; v′ = v − (1+e)·(v·n̂)·n̂ + atrito em t̂
+                </p>
+              </div>
+              <div>
+                <span class="font-semibold text-neutral-100">4. Área de Toque (Hertz):</span>
+                <p class="text-[12px] tile mt-1">
+                  entre esferas: 1/R* = 1/r₁ + 1/r₂<br />
+                  na parede: 1/R* = 1/r − 1/R<br />
+                  δ = (15·m*·vₙ² / 16·E*·√R*)^⅖ &nbsp;|&nbsp; a = √(R*·δ)
+                </p>
+                <p class="text-[12px] text-neutral-400 mt-1">
+                  A parede acompanha a curva da esfera, então o toque nela é mais largo. Um raspão
+                  tem pouca v<sub>n</sub> e deixa um toque menor.
+                </p>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- ABA 4: INSPETOR DO POC -->
+        <div id="tab-poc" class="tab-panel hidden space-y-3">
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-[13px] font-semibold text-neutral-100">POC Selecionado</h3>
+              <button id="btnCopyPOC" type="button" class="btn-pill btn-small">Copiar dados</button>
+            </div>
+
+            <div
+              id="pocEmptyMsg"
+              class="text-[13px] text-neutral-400 py-5 text-center leading-relaxed"
+            >
+              Aguardando a primeira colisão…<br />
+              Use <strong class="text-neutral-100">Próximo toque</strong> no menu de controles para
+              inspecionar uma agora.
+            </div>
+
+            <div id="pocDetails" class="hidden space-y-2.5 text-[13px]">
+              <div class="flex justify-between items-center pb-2">
+                <span id="pocType" class="font-semibold text-neutral-100">Esfera 1 ↔ Esfera 2</span>
+                <span id="pocTime" class="text-neutral-100 tabular-nums">t = 0.000 s</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Coordenada POC</div>
+                  <div id="pocCoord" class="text-neutral-100 tabular-nums mt-0.5">
+                    (0.00, 0.00) m
+                  </div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Normal Unitária n̂</div>
+                  <div id="pocNormal" class="text-neutral-100 tabular-nums mt-0.5">
+                    (0.00, 0.00)
+                  </div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Impulso normal</div>
+                  <div id="pocImpulse" class="text-neutral-100 tabular-nums mt-0.5">0.000 N·s</div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Ângulo c/ Normal</div>
+                  <div id="pocAngle" class="text-neutral-100 tabular-nums mt-0.5">0.0°</div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Área de toque</div>
+                  <div id="pocArea" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Largura do toque</div>
+                  <div id="pocWidth" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Compressão</div>
+                  <div id="pocCompression" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+                <div class="tile">
+                  <div class="text-[12px] text-neutral-400">Duração do toque</div>
+                  <div id="pocDuration" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+              </div>
+
+              <div id="pocBreakdown" class="tile space-y-1.5 text-[12px] leading-relaxed"></div>
+            </div>
+          </div>
+
+          <!-- Histórico recente clicável em accordion -->
+          <details class="card overflow-hidden">
+            <summary
+              class="px-4 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+            >
+              <span class="text-[13px] font-semibold text-neutral-200"
+                >Histórico de POCs (<span id="pocHistoryCount">0</span>)</span
+              >
+              <svg
+                class="accordion-chevron w-4 h-4 text-neutral-400"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </summary>
+            <div class="px-2.5 pb-2.5 pt-1 max-h-48 overflow-y-auto custom-scroll text-[13px]">
+              <div id="pocHistoryEmpty" class="text-neutral-400 text-center py-2">
+                Nenhum evento registrado ainda.
+              </div>
+              <div id="pocHistoryList" class="space-y-1"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- ABA 5: CONFIGURAÇÕES (VISUAL, PAUSA NO POC, ÁUDIO & ATALHOS) -->
+        <div id="tab-config" class="tab-panel hidden space-y-3">
+          <!-- Aplicativo (PWA) -->
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="text-[13px] font-semibold text-neutral-200">Aplicativo</h3>
+              <span id="offlineStatus" class="text-[12px] text-neutral-100"
+                >Preparando o modo offline…</span
+              >
+            </div>
+            <p id="installHint" class="text-[12px] text-neutral-400 leading-relaxed">
+              Para instalar, use a opção "Instalar aplicativo" no menu do navegador.
+            </p>
+            <button id="btnInstall" type="button" class="btn-pill h-11 w-full hidden">
+              Instalar no aparelho
+            </button>
+          </div>
+
+          <!-- Camadas Visuais -->
+          <div class="card p-4 space-y-3">
+            <h3 class="text-[13px] font-semibold text-neutral-200">Camadas Visuais</h3>
+
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-[13px] font-medium text-neutral-100">
+                  Vetores de Velocidade (v)
+                </div>
+                <div class="text-[12px] text-neutral-400">
+                  Sempre à mostra (parado, já aparecem)
+                </div>
+              </div>
+              <label class="toggle-switch">
+                <input id="chkVectors" aria-label="Vetores de velocidade" type="checkbox" checked />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-3 pt-2.5">
+              <div>
+                <div class="text-[13px] font-medium text-neutral-100">Eixos do POC (n̂ e t̂)</div>
+                <div class="text-[12px] text-neutral-400">Reta normal, tangente e ângulo reto</div>
+              </div>
+              <label class="toggle-switch">
+                <input id="chkPOCAxes" aria-label="Eixos do POC" type="checkbox" checked />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-3 pt-2.5">
+              <div>
+                <div class="text-[13px] font-medium text-neutral-100">Vetores Fantasmas</div>
+                <div class="text-[12px] text-neutral-400">Velocidade antes vs depois do desvio</div>
+              </div>
+              <label class="toggle-switch">
+                <input id="chkGhosts" aria-label="Vetores fantasmas" type="checkbox" checked />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-3 pt-2.5">
+              <div>
+                <div class="text-[13px] font-medium text-neutral-100">Marcas de Toque</div>
+                <div class="text-[12px] text-neutral-400">Mostram a largura real de cada toque</div>
+              </div>
+              <label class="toggle-switch">
+                <input
+                  id="chkPOCHistory"
+                  aria-label="Marcas suaves de toque"
+                  type="checkbox"
+                  checked
+                />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+
+            <div class="pt-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-[13px] font-medium text-neutral-100">Trajetória (Rastro)</div>
+                  <div class="text-[12px] text-neutral-400">Caminho recente de cada esfera</div>
+                </div>
+                <label class="toggle-switch">
+                  <input id="chkTrails" aria-label="Trajetória" type="checkbox" checked />
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+              <div class="pl-0.5">
+                <div class="flex justify-between text-[12px] mb-1">
+                  <span class="text-neutral-400">Comprimento do rastro</span>
+                  <span id="valTrailLen" class="text-neutral-200 tabular-nums">140 vértices</span>
+                </div>
+                <input
+                  id="sliderTrailLen"
+                  aria-label="Comprimento do rastro"
+                  type="range"
+                  min="15"
+                  max="400"
+                  step="15"
+                  value="140"
+                  class="accent-neutral-thumb"
+                />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3 pt-2.5">
+              <div>
+                <div class="text-[13px] font-medium text-neutral-100">
+                  Grade Cartesiana e Medidas
+                </div>
+                <div class="text-[12px] text-neutral-400">
+                  Escala em metros e anéis de referência
+                </div>
+              </div>
+              <label class="toggle-switch">
+                <input
+                  id="chkGrid"
+                  aria-label="Grade cartesiana e medidas"
+                  type="checkbox"
+                  checked
+                />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Áudio Acústico -->
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[13px] font-semibold text-neutral-200">Áudio das Colisões</h3>
+              <button id="btnTestSound" type="button" class="btn-pill btn-small">Testar som</button>
+            </div>
+            <div>
+              <div class="flex justify-between text-[13px] mb-1">
+                <span class="text-neutral-400">Volume geral</span>
+                <span id="valVolume" class="text-neutral-200 tabular-nums">75%</span>
+              </div>
+              <input
+                id="sliderVolume"
+                aria-label="Volume geral"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value="75"
+                class="accent-neutral-thumb"
+              />
+            </div>
+            <p class="text-[12px] text-neutral-400 leading-relaxed">
+              Síntese em tempo real a partir da força, do tamanho e da duração de cada toque.
+            </p>
+          </div>
+
+          <!-- Pausa Automática no POC -->
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-[13px] font-semibold text-neutral-100">
+                  Pausar automaticamente no POC
+                </div>
+                <div class="text-[12px] text-neutral-400">Congela no exato instante da colisão</div>
+              </div>
+              <label class="toggle-switch">
+                <input
+                  id="chkPauseOnPOC"
+                  aria-label="Pausar automaticamente no POC"
+                  type="checkbox"
+                />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+            <div class="flex items-center justify-between gap-3 pt-2.5">
+              <div>
+                <div class="text-[13px] font-medium text-neutral-200">Apenas entre esferas</div>
+                <div class="text-[12px] text-neutral-400">
+                  Ignora a parede ao pausar automaticamente
+                </div>
+              </div>
+              <label class="toggle-switch">
+                <input
+                  id="chkPauseOnlySS"
+                  aria-label="Apenas colisões entre as esferas"
+                  type="checkbox"
+                  checked
+                />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Atalhos de Teclado (guardado em accordion) -->
+          <details class="card overflow-hidden">
+            <summary
+              class="px-4 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+            >
+              <span class="text-[13px] font-semibold text-neutral-200">Atalhos de Teclado</span>
+              <svg
+                class="accordion-chevron w-4 h-4 text-neutral-400"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </summary>
+            <div class="px-4 pb-3.5 pt-1">
+              <ul class="space-y-1.5 text-[12px] text-neutral-300">
+                <li class="flex justify-between">
+                  <span>Iniciar / Pausar</span><kbd class="key">Espaço</kbd>
+                </li>
+                <li class="flex justify-between">
+                  <span>Saltar para Próximo POC</span><kbd class="key">P</kbd>
+                </li>
+                <li class="flex justify-between">
+                  <span>Avançar 1 passo (+1/60 s)</span><kbd class="key">→</kbd>
+                </li>
+                <li class="flex justify-between">
+                  <span>Reiniciar cenário</span><kbd class="key">R</kbd>
+                </li>
+                <li class="flex justify-between">
+                  <span>Ligar / Desligar som</span><kbd class="key">M</kbd>
+                </li>
+                <li class="flex justify-between">
+                  <span>Fechar painel / popover</span><kbd class="key">Esc</kbd>
+                </li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Toast Discreto de Notificação (não bloqueia a tela) -->
+    <div
+      id="toast"
+      role="status"
+      class="hidden fixed top-[calc(env(safe-area-inset-top)+7rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full glass glass-panel text-[13px] font-medium text-neutral-100 pointer-events-none whitespace-nowrap"
+    ></div>
+
+    <!-- Aviso de nova versão -->
+    <div
+      id="updateBanner"
+      role="status"
+      class="hidden fixed inset-x-3 bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+4rem))] z-50 mx-auto max-w-sm rounded-full glass glass-panel py-2 pr-2 pl-5 text-[13px] text-neutral-100"
+    >
+      <div class="flex items-center justify-between gap-3">
+        <span>Nova versão disponível</span>
+        <span class="flex gap-2">
+          <button id="btnDismissUpdate" type="button" class="btn-pill btn-small">Depois</button>
+          <button id="btnUpdate" type="button" class="btn-pill btn-small btn-primary">
+            Atualizar
+          </button>
+        </span>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
