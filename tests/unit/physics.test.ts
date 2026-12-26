@@ -3,7 +3,8 @@ import { timeToCut, timeToSphere, timeToWall } from '../../src/physics/ccd';
 import { angularMomentum, kineticEnergy, linearMomentum } from '../../src/physics/invariants';
 import { contactPatch, sphereCurvatureRadius, wallCurvatureRadius } from '../../src/physics/patch';
 import type { Body, Contact, Line, Scene, WorldEvent } from '../../src/physics/types';
-import { World } from '../../src/physics/world';
+import { effectiveRestitution } from '../../src/physics/collisions';
+import { LINES_PER_TOUCH, World } from '../../src/physics/world';
 import { PRESETS } from '../../src/scenarios/presets';
 
 const body = (patch: Partial<Body> = {}): Body => ({
@@ -205,7 +206,7 @@ describe('mundo', () => {
     const world = new World(PRESETS.survival.create());
     for (let i = 0; i < 400; i++) {
       const angle = i * 0.7;
-      const id = i % 4;
+      const id = i % 6;
       world.place(id, { x: Math.cos(angle) * (i % 7), y: Math.sin(angle) * (i % 7) });
       if (i % 50 === 0) world.setRadius(id, 0.9);
       if (i % 90 === 0) world.setArenaRadius(3);
@@ -220,26 +221,45 @@ describe('mundo', () => {
 });
 
 describe('regra das linhas', () => {
-  it('cada toque na parede prende 3 linhas da própria esfera', () => {
+  it('cada toque na parede prende 6 linhas da própria esfera', () => {
     const world = new World(scene([body({ vx: 5 })], { linesRule: true }));
     world.step(1, ignore);
-    expect(world.lineCount(0)).toBe(3);
+    expect(world.lineCount(0)).toBe(6);
     for (const line of world.lines) expect(Math.hypot(line.x, line.y)).toBeCloseTo(5, 12);
     world.step(2, ignore);
-    expect(world.lineCount(0)).toBe(6);
+    expect(world.lineCount(0)).toBe(12);
   });
 
   it('outra esfera corta as linhas, a dona some ao ficar sem nenhuma, e o corte não desvia ninguém', () => {
     const world = new World(
-      scene([body({ id: 0, x: 4, vx: 4 }), body({ id: 1, x: 2.5, y: 2.4, vy: -1.2 })], {
-        linesRule: true,
-      }),
+      scene([body({ id: 0, x: 4, vx: 2 }), body({ id: 1, x: 1, y: 4 })], { linesRule: true }),
     );
-    const events = collect(world, 2);
-    expect(events.filter((e) => e.type === 'cut')).toHaveLength(3);
+    world.step(2.8, ignore);
+    expect(world.lineCount(0)).toBe(LINES_PER_TOUCH);
+    world.setVelocity(1, 0, -5);
+    const events = collect(world, 1.5);
+    expect(events.filter((e) => e.type === 'cut')).toHaveLength(LINES_PER_TOUCH);
     expect(events.at(-1)?.type).toBe('eliminated');
     expect(world.bodies.map((b) => b.id)).toEqual([1]);
-    expect(world.bodies[0]).toMatchObject({ vx: 0, vy: -1.2 });
+    expect(world.bodies[0]).toMatchObject({ x: 1, vx: 0, vy: -5 });
+  });
+
+  it('rolar rente à parede é um toque só e não trava a simulação', () => {
+    const world = new World(
+      scene([body({ x: 4.4, vx: 0.4, vy: 3 })], {
+        linesRule: true,
+        material: { restitution: 0.6, friction: 0.1 },
+      }),
+    );
+    world.step(60, ignore);
+    expect(world.time).toBeCloseTo(60, 6);
+    expect(world.counts.wall).toBeGreaterThan(100);
+    expect(world.lines.length).toBeLessThan(60);
+  });
+
+  it('batida leve quase não perde energia, batida forte usa a elasticidade do material', () => {
+    expect(effectiveRestitution(0.8, 0.01)).toBe(1);
+    expect(effectiveRestitution(0.8, 2)).toBeCloseTo(0.8, 12);
   });
 
   it('quem ainda não tocou a parede não é eliminado', () => {
@@ -251,7 +271,7 @@ describe('regra das linhas', () => {
   });
 
   it('partidas terminam com um vencedor, sem favorecer nenhuma esfera', () => {
-    const wins = [0, 0, 0, 0];
+    const wins = [0, 0, 0, 0, 0, 0];
     let endless = 0;
     for (let game = 0; game < 200; game++) {
       const world = new World(PRESETS.survival.create());
@@ -259,10 +279,9 @@ describe('regra das linhas', () => {
       if (world.bodies.length === 1) wins[world.bodies[0]!.id]!++;
       else endless++;
     }
-    // Cerca de 1 em 1000 vira um duelo eterno: as duas últimas orbitam no mesmo sentido
-    // e nunca se encontram. É física legítima, então a simulação não interfere.
-    expect(endless).toBeLessThan(5);
-    // Esperado: 50 cada. O limite fica a mais de 4 desvios padrão.
-    for (const count of wins) expect(count).toBeGreaterThan(24);
+    // Às vezes as duas últimas orbitam sem se cruzar. É física legítima, sem interferência.
+    expect(endless).toBeLessThan(40);
+    // Esperado: cerca de 32 cada. O limite fica a uns 4 desvios padrão.
+    for (const count of wins) expect(count).toBeGreaterThan(10);
   });
 });

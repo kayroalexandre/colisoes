@@ -22,7 +22,7 @@ export function drawSpheres(rc: RenderContext): void {
   }
 }
 
-function drawSphere({ ctx, camera, world, effects, hover, drag, now }: RenderContext, body: Body) {
+function drawSphere({ ctx, camera, world, hover, drag }: RenderContext, body: Body) {
   const { base, light, dark } = bodyColor(body.id);
   const p = camera.toScreen(body.x, body.y);
   const r = Math.max(4.5, body.r * camera.scale);
@@ -38,17 +38,6 @@ function drawSphere({ ctx, camera, world, effects, hover, drag, now }: RenderCon
   ctx.beginPath();
   ctx.arc(0, r * 0.3, r * 1.4, 0, Math.PI * 2);
   ctx.fill();
-
-  ctx.save();
-  const squash = effects.squashOf(body.id, now);
-  if (squash) {
-    // Achata na direção do toque e alarga na outra, sem descolar do ponto de contato.
-    const angle = -Math.atan2(squash.ny, squash.nx);
-    ctx.rotate(angle);
-    ctx.translate(r * squash.amount, 0);
-    ctx.scale(1 - squash.amount, 1 + squash.amount * 0.5);
-    ctx.rotate(-angle);
-  }
 
   const shade = ctx.createRadialGradient(-r * 0.3, -r * 0.42, 0, 0, 0, r);
   shade.addColorStop(0, `rgb(${light})`);
@@ -67,7 +56,7 @@ function drawSphere({ ctx, camera, world, effects, hover, drag, now }: RenderCon
   ctx.stroke();
 
   // Ponto na superfície que gira junto: torna a rotação visível
-  if (r >= 10) {
+  if (r >= 6) {
     ctx.fillStyle = `rgba(${dark}, 0.75)`;
     ctx.beginPath();
     ctx.arc(
@@ -79,15 +68,14 @@ function drawSphere({ ctx, camera, world, effects, hover, drag, now }: RenderCon
     );
     ctx.fill();
   }
-  ctx.restore();
 
-  if (r >= 8) {
-    const label = world.linesRule ? world.lineCount(body.id) : body.id + 1;
+  // No jogo, a contagem fica no placar.
+  if (r >= 8 && !world.linesRule) {
     ctx.fillStyle = `rgb(${dark})`;
     ctx.font = `700 ${Math.round(r * 0.78)}px ${FONT_SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(label), 0, r * 0.05);
+    ctx.fillText(String(body.id + 1), 0, r * 0.05);
   }
   ctx.restore();
 }

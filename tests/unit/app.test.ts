@@ -28,10 +28,12 @@ describe('configurações salvas', () => {
 describe('cenário aleatório', () => {
   it('mantém massas e raios, sem sobrepor as esferas', () => {
     for (let i = 0; i < 200; i++) {
-      const scene = randomScene(PRESETS.survival.create());
+      const base = PRESETS.survival.create();
+      const scene = randomScene(base);
       scene.bodies.forEach((a, k) => {
-        expect([a.m, a.r]).toEqual([1, 0.36]);
-        expect(Math.hypot(a.vx, a.vy)).toBeCloseTo(3.5, 10);
+        const original = base.bodies[k]!;
+        expect([a.m, a.r]).toEqual([original.m, original.r]);
+        expect(Math.hypot(a.vx, a.vy)).toBeCloseTo(Math.hypot(original.vx, original.vy), 10);
         for (const b of scene.bodies.slice(k + 1)) {
           expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(a.r + b.r);
         }

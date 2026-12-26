@@ -372,7 +372,7 @@
     @apply h-10 w-full rounded-full bg-black/25 px-4 text-base tabular-nums sm:text-[13px];
   }
   .score-chip {
-    @apply flex h-9 min-w-14 items-center justify-center gap-2 rounded-full text-[17px] font-semibold tabular-nums transition-opacity duration-300;
+    @apply flex h-9 min-w-12 items-center sm:min-w-14 justify-center gap-2 rounded-full text-[17px] font-semibold tabular-nums transition-opacity duration-300;
   }
   .score-chip i {
     @apply size-2.5 rounded-full;

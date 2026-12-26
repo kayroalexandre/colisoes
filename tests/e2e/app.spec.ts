@@ -142,17 +142,17 @@ test('joga uma partida até restar uma esfera e começa outra', async ({ page })
   test.slow();
   // Sorteio com semente fixa: a mesma partida em toda execução do teste.
   await page.addInitScript(() => {
-    let seed = 7;
+    let seed = 10;
     Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   });
-  await expect(page.locator('.score-chip')).toHaveCount(4);
+  await expect(page.locator('.score-chip')).toHaveCount(6);
   await page.evaluate(() =>
     localStorage.setItem('colisoes:settings:v2', JSON.stringify({ timeScale: 3 })),
   );
   await page.reload();
   await expect(page.locator('#resultCard')).toBeVisible({ timeout: 80_000 });
   await expect(page.locator('#resultTitle')).toContainText('venceu');
-  await expect(page.locator('.score-out')).toHaveCount(3);
+  await expect(page.locator('.score-out')).toHaveCount(5);
   await page.locator('#btnNewRound').click();
   await expect(page.locator('#resultCard')).toBeHidden();
   await expect(page.locator('.score-out')).toHaveCount(0);

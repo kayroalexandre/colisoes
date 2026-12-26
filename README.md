@@ -1,9 +1,9 @@
 # Simulador de Colisões Elásticas
 
-Quatro esferas colidem dentro de um círculo. Cada toque na parede prende **3 linhas** na esfera; se
+Seis esferas colidem dentro de um círculo. Cada toque na parede prende **6 linhas** na esfera; se
 outra esfera encosta numa linha, ela é cortada. Quem perde todas as linhas some, e a última vence.
 
-O movimento segue só a mecânica, sem roteiro nem ajuda: posições e direções são sorteadas, e o resto é
+O movimento segue só a mecânica, sem roteiro nem ajuda: tamanhos, posições e velocidades são sorteados, e o resto é
 consequência. Cada contato é calculado no instante exato, com atrito, rotação e a área real de toque
 (teoria de Hertz), e pode ser inspecionado. Há também cinco experimentos clássicos com 2 esferas.
 
