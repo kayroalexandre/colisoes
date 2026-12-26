@@ -153,9 +153,13 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   }
 
   loadRandom(): void {
-    if (!this.initialScene.linesRule) this.presetKey = null;
-    this.loadScene(randomScene(this.initialScene));
-    this.emit('message', 'Novas posições e direções sorteadas');
+    if (this.initialScene.linesRule) {
+      this.loadScene(PRESETS.survival.create());
+    } else {
+      this.presetKey = null;
+      this.loadScene(randomScene(this.initialScene));
+    }
+    this.emit('message', 'Novo sorteio');
   }
 
   /** Volta ao início do cenário atual, inclusive quando ele foi sorteado. */

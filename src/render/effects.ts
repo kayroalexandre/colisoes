@@ -4,7 +4,6 @@ import { bodyColor } from './palette';
 
 export const SEVER_MS = 420;
 const MARK_MS = 1400;
-const SQUASH_MS = 150;
 const FAREWELL_MS = 700;
 
 interface Severed {
@@ -25,36 +24,16 @@ interface Farewell {
   bornAt: number;
 }
 
-/** Achatamento da esfera na direção do toque. `amount` é uma fração do raio. */
-export interface Squash {
-  nx: number;
-  ny: number;
-  amount: number;
-}
-
 /** Efeitos decorativos. Apenas mostram o que a física calculou, sem interferir nela. */
 export class Effects {
   marks: Mark[] = [];
   severed: Severed[] = [];
   farewells: Farewell[] = [];
   lineBornAt = new Map<number, number>();
-  private squashes = new Map<number, Squash & { bornAt: number }>();
 
   add(event: WorldEvent, now: number): void {
     if (event.type === 'contact') {
-      const { contact } = event;
-      this.marks.push({ contact, bornAt: now });
-      contact.bodies.forEach(({ id }, i) => {
-        // Na segunda esfera, o ponto de toque fica no sentido oposto ao da normal.
-        const side = i === 0 ? 1 : -1;
-        this.squashes.set(id, {
-          nx: contact.nx * side,
-          ny: contact.ny * side,
-          // A compressão real, ampliada para ser visível.
-          amount: Math.min(0.2, contact.patch.compression * 5),
-          bornAt: now,
-        });
-      });
+      this.marks.push({ contact: event.contact, bornAt: now });
     } else if (event.type === 'cut') {
       const { line, at, ownerCenter } = event;
       this.severed.push({
@@ -71,23 +50,12 @@ export class Effects {
 
   /** Descarta o que já terminou. Retorna `true` enquanto houver algo a animar. */
   update(now: number, lines: Line[]): boolean {
-    const wasActive =
-      this.marks.length + this.severed.length + this.farewells.length + this.squashes.size > 0;
+    const wasActive = this.marks.length + this.severed.length + this.farewells.length > 0;
     this.marks = this.marks.filter((m) => now - m.bornAt < MARK_MS);
     this.severed = this.severed.filter((s) => now - s.bornAt < SEVER_MS);
     this.farewells = this.farewells.filter((f) => now - f.bornAt < FAREWELL_MS);
-    for (const [id, s] of this.squashes) {
-      if (now - s.bornAt >= SQUASH_MS) this.squashes.delete(id);
-    }
     this.lineBornAt = new Map(lines.map((l) => [l.id, this.lineBornAt.get(l.id) ?? now]));
     return wasActive;
-  }
-
-  squashOf(id: number, now: number): Squash | null {
-    const squash = this.squashes.get(id);
-    if (!squash) return null;
-    const t = Math.min(1, (now - squash.bornAt) / SQUASH_MS);
-    return { ...squash, amount: squash.amount * (1 - t) ** 2 };
   }
 
   clear(): void {
@@ -95,7 +63,6 @@ export class Effects {
     this.severed = [];
     this.farewells = [];
     this.lineBornAt.clear();
-    this.squashes.clear();
   }
 }
 

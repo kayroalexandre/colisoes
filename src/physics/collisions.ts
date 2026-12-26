@@ -19,6 +19,19 @@ function frictionImpulse(slip: number, mass: number, normalImpulse: number, mu: 
   return Math.max(-limit, Math.min(limit, (-slip * mass * 2) / 7));
 }
 
+/** Abaixo de SOFT a batida não perde energia; a partir de FULL vale a elasticidade do material (m/s). */
+const SOFT_IMPACT = 0.03;
+const FULL_IMPACT = 0.3;
+
+/**
+ * Em materiais reais, batidas muito leves quase não perdem energia. Isso também impede que
+ * uma esfera rente à parede faça infinitos microtoques num tempo finito.
+ */
+export function effectiveRestitution(restitution: number, normalSpeed: number): number {
+  const strength = (normalSpeed - SOFT_IMPACT) / (FULL_IMPACT - SOFT_IMPACT);
+  return 1 - (1 - restitution) * Math.max(0, Math.min(1, strength));
+}
+
 function contactAngleDeg(normalSpeed: number, tangentSpeed: number): number {
   return (Math.atan2(Math.abs(tangentSpeed), Math.abs(normalSpeed)) * 180) / Math.PI;
 }
@@ -63,7 +76,7 @@ export function resolveWall(
   const vt = body.vx * tx + body.vy * ty;
   if (vn <= 0) return null;
 
-  const jn = (1 + restitution) * body.m * vn;
+  const jn = (1 + effectiveRestitution(restitution, vn)) * body.m * vn;
   const jt = frictionImpulse(vt + body.spin * body.r, body.m, jn, friction);
   body.vx += (jt * tx - jn * nx) / body.m;
   body.vy += (jt * ty - jn * ny) / body.m;
@@ -118,7 +131,7 @@ export function resolveSpheres(
   if (relN >= 0) return null;
 
   const mass = (b1.m * b2.m) / (b1.m + b2.m);
-  const jn = -(1 + restitution) * mass * relN;
+  const jn = -(1 + effectiveRestitution(restitution, -relN)) * mass * relN;
   const jt = frictionImpulse(relT - b1.spin * b1.r - b2.spin * b2.r, mass, jn, friction);
   const jx = jn * nx + jt * tx;
   const jy = jn * ny + jt * ty;

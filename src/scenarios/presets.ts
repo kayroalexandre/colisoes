@@ -24,17 +24,30 @@ const experiment = (name: string, ...specs: BodySpec[]): Preset => ({
   }),
 });
 
-const PLAYER: BodySpec = { x: 0, y: 0, vx: 3.5, vy: 0, m: 1, r: 0.36 };
+const PLAYERS = 6;
+const PLAYER_RADIUS = { min: 0.26, max: 0.46 };
+const TYPICAL_SPEED = 3.5;
+
+/**
+ * Todas do mesmo material: a massa cresce com o volume, então as grandes quase não se abalam e
+ * as pequenas são arremessadas. A rapidez segue a distribuição de Maxwell em duas dimensões,
+ * a mesma das partículas de um gás: a maioria perto da típica, algumas lentas, poucas velozes.
+ */
+function randomPlayer(): BodySpec {
+  const r = PLAYER_RADIUS.min + Math.random() * (PLAYER_RADIUS.max - PLAYER_RADIUS.min);
+  const speed = TYPICAL_SPEED * Math.sqrt(-Math.log(1 - Math.random()));
+  return { x: 0, y: 0, vx: speed, vy: 0, m: (r / 0.36) ** 3, r };
+}
 
 export const PRESETS = {
   survival: {
     name: 'Últimas Linhas',
-    // Esferas idênticas: só a posição e a direção, sorteadas, decidem quem vence.
+    // Tudo é sorteado com a mesma regra para todas, então nenhuma cor leva vantagem.
     create: () =>
       randomScene({
-        arenaRadius: 5,
-        bodies: withIds([PLAYER, PLAYER, PLAYER, PLAYER]),
-        material: { restitution: 1, friction: 0.12 },
+        arenaRadius: 7,
+        bodies: withIds(Array.from({ length: PLAYERS }, randomPlayer)),
+        material: { restitution: 0.98, friction: 0.15 },
         linesRule: true,
       }),
   },

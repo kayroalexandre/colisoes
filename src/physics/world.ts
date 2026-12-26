@@ -9,12 +9,15 @@ const MAX_EVENTS_PER_STEP = 2048;
 const PLACEMENT_MARGIN = 1e-4;
 const DRAG_MARGIN = 0.01;
 
-export const LINES_PER_TOUCH = 3;
+export const LINES_PER_TOUCH = 6;
 /** Distância angular, na parede, entre as linhas ganhas no mesmo toque. */
-const LINE_SPREAD = (7 * Math.PI) / 180;
+const LINE_SPREAD = (12 * Math.PI) / 180;
+
+/** Se a esfera se afastou menos que isto da parede (m), ela só rolou: é o mesmo toque. */
+const LIFT_OFF = 0.02;
 
 export const LIMITS = {
-  arenaRadius: { min: 3, max: 8 },
+  arenaRadius: { min: 3, max: 12 },
   mass: { min: 0.5, max: 20 },
   radius: { min: 0.1, max: 0.9 },
   /** Limite por componente ao digitar a velocidade (m/s) */
@@ -55,6 +58,8 @@ export class World implements Scene {
   dissipated = 0;
   private lastContactId = 0;
   private lastLineId = 0;
+  /** Último toque de cada esfera na parede, para saber se ela chegou a se afastar */
+  private lastWallTouch = new Map<number, Point>();
 
   constructor(scene: Scene) {
     this.load(scene);
@@ -71,6 +76,7 @@ export class World implements Scene {
     this.counts = { spheres: 0, wall: 0, cuts: 0 };
     this.lastContactId = 0;
     this.lastLineId = 0;
+    this.lastWallTouch.clear();
     this.separate();
     this.resetBaseline();
   }
@@ -277,9 +283,23 @@ export class World implements Scene {
     if (!b) this.angularBudget += angularMomentum(this.bodies) - angularBefore;
 
     this.counts[raw.kind]++;
-    if (!b && this.linesRule) this.addLines(a, raw);
+    if (!b) {
+      if (this.linesRule && this.liftedOff(a)) this.addLines(a, raw);
+      this.lastWallTouch.set(a.id, { x: a.x, y: a.y });
+    } else {
+      this.lastWallTouch.delete(a.id);
+      this.lastWallTouch.delete(b.id);
+    }
     const contact: Contact = { ...raw, id: ++this.lastContactId, time: this.time };
     return listener({ type: 'contact', contact });
+  }
+
+  /** Entre dois toques a esfera anda em linha reta: o meio dessa corda é onde mais se afastou. */
+  private liftedOff({ id, x, y, r }: Body): boolean {
+    const last = this.lastWallTouch.get(id);
+    if (!last) return true;
+    const closest = Math.hypot((x + last.x) / 2, (y + last.y) / 2);
+    return this.arenaRadius - r - closest > LIFT_OFF;
   }
 
   private addLines(owner: Body, { nx, ny }: Point & { nx: number; ny: number }): void {
