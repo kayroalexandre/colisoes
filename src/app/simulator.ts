@@ -1,8 +1,8 @@
 import type { CollisionAudio } from '../audio/collision-audio';
-import type { BodyIndex, Contact, Point, Scene } from '../physics/types';
+import type { Body, Contact, Point, Scene, WorldEvent } from '../physics/types';
 import { World } from '../physics/world';
 import type { Camera } from '../render/camera';
-import { VECTOR_SCALE, type Handle, type TimedContact, type ViewState } from '../render/context';
+import { VECTOR_SCALE, vectorsVisible, type Handle, type ViewState } from '../render/context';
 import { Effects } from '../render/effects';
 import type { Renderer } from '../render/renderer';
 import { PRESETS, type PresetKey } from '../scenarios/presets';
@@ -18,10 +18,12 @@ export interface SimulatorEvents {
   /** Histórico ou seleção de contatos mudou */
   contacts: undefined;
   /** Contato novo registrado com a simulação parada */
-  pausedAtContact: TimedContact;
+  pausedAtContact: Contact;
   /** Leituras numéricas precisam ser atualizadas */
   telemetry: undefined;
   settings: undefined;
+  /** Restou uma única esfera */
+  gameOver: Body;
   message: string;
 }
 
@@ -31,26 +33,30 @@ const TELEMETRY_INTERVAL_MS = 80;
 const FIXED_STEP = 1 / 60;
 const MAX_JUMP_SECONDS = 120;
 
-export const CONTACT_SHORT_LABEL = {
-  ss: 'E1 ↔ E2',
-  w1: 'E1 ↔ Parede',
-  w2: 'E2 ↔ Parede',
-} as const;
+/** Tempo em que o vencedor ainda se move antes de a partida congelar (s) */
+const VICTORY_LAP = 1.6;
+
+export function contactLabel({ bodies }: Contact): string {
+  const [first, second] = bodies.map((b) => `E${b.id + 1}`);
+  return `${first} ↔ ${second ?? 'Parede'}`;
+}
 
 /** Liga física, renderização e áudio, e concentra as ações disponíveis ao usuário. */
 export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   readonly world: World;
   readonly effects = new Effects();
-  trails: [Point[], Point[]] = [[], []];
+  trails = new Map<number, Point[]>();
   running = false;
-  history: TimedContact[] = [];
-  lastPoc: TimedContact | null = null;
-  selectedPoc: TimedContact | null = null;
+  history: Contact[] = [];
+  selectedPoc: Contact | null = null;
   drag: Handle | null = null;
   hover: Handle | null = null;
   presetKey: PresetKey | null;
+  winner: Body | null = null;
 
-  private initialScene: Scene;
+  /** Cena de partida, usada para reiniciar */
+  initialScene: Scene;
+  private wonAt: number | null = null;
   private resumeAfterDrag = false;
   private lastFrame: number | null = null;
   private lastTelemetry = 0;
@@ -65,7 +71,7 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   ) {
     super();
     this.presetKey = settings.preset;
-    this.initialScene = PRESETS[settings.preset];
+    this.initialScene = PRESETS[settings.preset].create();
     this.world = new World(this.initialScene);
     this.applyAudioSettings();
   }
@@ -84,10 +90,11 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
 
     const now = performance.now();
     const cameraMoving = this.camera.animate(dt);
-    const effectsActive = this.effects.update(dt, now);
+    const effectsActive = this.effects.update(now, this.world.lines);
     const simulating = this.running && !this.drag;
     if (simulating) {
       this.advance(dt * this.settings.timeScale);
+      if (this.wonAt !== null && this.world.time - this.wonAt > VICTORY_LAP) this.finish();
       this.refreshReadouts(false);
     }
 
@@ -117,7 +124,7 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   }
 
   jumpToNextContact(): void {
-    const next = this.world.nextEvent();
+    const next = this.world.nextCollision();
     if (!next) {
       this.emit('message', 'As esferas estão paradas. Defina uma velocidade!');
       return;
@@ -127,9 +134,12 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
       return;
     }
     this.setRunning(false);
-    const contact = this.world.jumpTo(next);
+    // Cortes no caminho são aplicados normalmente; só para quando a colisão acontecer.
+    this.world.step(next.t + 1e-9, (event) => {
+      this.record(event);
+      if (event.type === 'contact') return 'stop';
+    });
     this.pushTrails();
-    if (contact) this.recordContact(contact);
     this.refreshReadouts(true);
     this.emit('message', `Salto exato de +${next.t.toFixed(3)} s até o POC`);
   }
@@ -139,13 +149,13 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   loadPreset(key: PresetKey): void {
     this.presetKey = key;
     this.updateSettings({ preset: key });
-    this.loadScene(PRESETS[key]);
+    this.loadScene(PRESETS[key].create());
   }
 
   loadRandom(): void {
-    this.presetKey = null;
-    this.loadScene(randomScene(this.world));
-    this.emit('message', 'Novo cenário aleatório gerado');
+    if (!this.initialScene.linesRule) this.presetKey = null;
+    this.loadScene(randomScene(this.initialScene));
+    this.emit('message', 'Novas posições e direções sorteadas');
   }
 
   /** Volta ao início do cenário atual, inclusive quando ele foi sorteado. */
@@ -157,9 +167,8 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   clearMarks(): void {
     this.effects.clear();
     this.history = [];
-    this.lastPoc = null;
     this.selectedPoc = null;
-    this.trails = [[], []];
+    this.trails.clear();
     this.pushTrails();
     this.emit('contacts', undefined);
     this.invalidate();
@@ -175,19 +184,17 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   }
 
   hitTest(p: Point): Handle | null {
-    const indexes: BodyIndex[] = [0, 1];
-    if (this.settings.showVectors) {
-      for (const index of indexes) {
-        const b = this.world.bodies[index];
+    const { bodies } = this.world;
+    if (vectorsVisible(this)) {
+      for (const b of bodies) {
         const tip = this.camera.toScreen(b.x + b.vx * VECTOR_SCALE, b.y + b.vy * VECTOR_SCALE);
-        if (Math.hypot(p.x - tip.x, p.y - tip.y) <= 22) return { type: 'vel', index };
+        if (Math.hypot(p.x - tip.x, p.y - tip.y) <= 22) return { type: 'vel', id: b.id };
       }
     }
-    for (const index of indexes.reverse()) {
-      const b = this.world.bodies[index];
+    for (const b of [...bodies].reverse()) {
       const c = this.camera.toScreen(b.x, b.y);
       const reach = Math.max(24, b.r * this.camera.scale + 4);
-      if (Math.hypot(p.x - c.x, p.y - c.y) <= reach) return { type: 'pos', index };
+      if (Math.hypot(p.x - c.x, p.y - c.y) <= reach) return { type: 'pos', id: b.id };
     }
     return null;
   }
@@ -200,15 +207,16 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
 
   dragTo(p: Point): void {
     if (!this.drag) return;
-    const { index, type } = this.drag;
+    const { id, type } = this.drag;
+    const body = this.world.find(id);
+    if (!body) return;
     const target = this.camera.toWorld(p.x, p.y);
     this.edit((world) => {
       if (type === 'pos') {
-        world.place(index, target);
-        this.trails[index] = [{ x: world.bodies[index].x, y: world.bodies[index].y }];
+        world.place(id, target);
+        this.trails.delete(id);
       } else {
-        const b = world.bodies[index];
-        world.aim(index, (target.x - b.x) / VECTOR_SCALE, (target.y - b.y) / VECTOR_SCALE);
+        world.aim(id, (target.x - body.x) / VECTOR_SCALE, (target.y - body.y) / VECTOR_SCALE);
       }
     });
   }
@@ -221,12 +229,12 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   }
 
   setHover(handle: Handle | null): void {
-    if (this.hover?.index === handle?.index && this.hover?.type === handle?.type) return;
+    if (this.hover?.id === handle?.id && this.hover?.type === handle?.type) return;
     this.hover = handle;
     this.invalidate();
   }
 
-  selectContact(contact: TimedContact): void {
+  selectContact(contact: Contact): void {
     this.selectedPoc = contact;
     this.emit('contacts', undefined);
     this.invalidate();
@@ -258,6 +266,8 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   private loadScene(scene: Scene): void {
     this.initialScene = scene;
     this.world.load(scene);
+    this.winner = null;
+    this.wonAt = null;
     this.clearMarks();
     this.emit('scene', undefined);
     this.refreshReadouts(true);
@@ -265,30 +275,54 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
 
   private advance(dt: number): void {
     const { pauseOnPoc, pauseOnlySpheres } = this.settings;
-    this.world.step(dt, (contact) => {
-      this.recordContact(contact);
-      if (!this.running || !pauseOnPoc) return;
-      if (pauseOnlySpheres && contact.kind !== 'ss') return;
+    this.world.step(dt, (event) => {
+      this.record(event);
+      if (!this.running || !pauseOnPoc || event.type !== 'contact') return;
+      if (pauseOnlySpheres && event.contact.kind !== 'spheres') return;
       this.setRunning(false);
-      this.emit('message', `Pausado no POC: ${CONTACT_SHORT_LABEL[contact.kind]}`);
+      this.emit('message', `Pausado no POC: ${contactLabel(event.contact)}`);
       return 'stop';
     });
     this.pushTrails();
     if (!this.running) this.refreshReadouts(true);
   }
 
+  private record(event: WorldEvent): void {
+    this.effects.add(event, performance.now());
+    if (event.type === 'contact') {
+      this.recordContact(event.contact);
+    } else if (event.type === 'cut') {
+      const { line, at, ownerCenter } = event;
+      const length = Math.hypot(ownerCenter.x - line.x, ownerCenter.y - line.y);
+      this.audio.cut(length, at.x / this.world.arenaRadius);
+    } else {
+      this.trails.delete(event.body.id);
+      this.audio.eliminated(event.body.x / this.world.arenaRadius);
+      const [last, ...others] = this.world.bodies;
+      if (last && others.length === 0) {
+        this.winner = last;
+        this.wonAt = this.world.time;
+        this.audio.victory();
+      }
+    }
+  }
+
+  private finish(): void {
+    this.wonAt = null;
+    this.contactsChanged = false;
+    this.setRunning(false);
+    if (this.winner) this.emit('gameOver', this.winner);
+  }
+
   private recordContact(contact: Contact): void {
-    const timed: TimedContact = { ...contact, createdAt: performance.now() };
-    this.lastPoc = timed;
-    this.selectedPoc = timed;
-    this.history.push(timed);
+    this.selectedPoc = contact;
+    this.history.push(contact);
     if (this.history.length > MAX_HISTORY) this.history.shift();
     this.contactsChanged = true;
 
-    this.effects.spawn(contact, timed.createdAt);
-    for (const body of contact.bodies) this.pushTrail(body.index, body.center);
-    const radius = Math.min(...contact.bodies.map((b) => this.world.bodies[b.index].r));
-    this.audio.play(contact.kind, contact.impulse, radius);
+    for (const { id, center } of contact.bodies) this.pushTrail(id, center);
+    const radii = contact.bodies.map(({ id }) => this.world.find(id)?.r ?? Infinity);
+    this.audio.contact(contact, Math.min(...radii), contact.x / this.world.arenaRadius);
   }
 
   /** Atualiza as leituras; com `force`, ignora o limite de frequência. */
@@ -301,17 +335,17 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     if (this.contactsChanged) {
       this.contactsChanged = false;
       this.emit('contacts', undefined);
-      if (!this.running && this.lastPoc) this.emit('pausedAtContact', this.lastPoc);
+      if (!this.running && this.selectedPoc) this.emit('pausedAtContact', this.selectedPoc);
     }
   }
 
   private pushTrails(): void {
-    this.pushTrail(0, this.world.bodies[0]);
-    this.pushTrail(1, this.world.bodies[1]);
+    for (const body of this.world.bodies) this.pushTrail(body.id, body);
   }
 
-  private pushTrail(index: BodyIndex, { x, y }: Point): void {
-    const trail = this.trails[index];
+  private pushTrail(id: number, { x, y }: Point): void {
+    const trail = this.trails.get(id) ?? [];
+    this.trails.set(id, trail);
     const last = trail.at(-1);
     if (last && (x - last.x) ** 2 + (y - last.y) ** 2 < 1e-6) return;
     trail.push({ x, y });

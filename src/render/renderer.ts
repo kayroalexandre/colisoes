@@ -1,7 +1,8 @@
-import { drawArena, drawBackdrop } from './arena';
+import { drawArena } from './arena';
 import type { Camera } from './camera';
 import { get2d, type ViewState } from './context';
-import { drawOrbs, drawSparks } from './effects';
+import { drawFarewells, drawMarks } from './effects';
+import { drawLines } from './lines';
 import { drawAimLine, drawPocOverlay } from './poc-overlay';
 import { drawSpheres } from './spheres';
 import { drawTrails } from './trails';
@@ -32,13 +33,13 @@ export class Renderer {
 
   draw(view: ViewState, now: number): void {
     const rc = { ...view, ctx: this.ctx, camera: this.camera, now };
-    drawBackdrop(rc);
     drawArena(rc);
     drawTrails(rc);
+    drawMarks(rc);
+    drawLines(rc);
     drawAimLine(rc);
-    drawOrbs(rc);
     drawPocOverlay(rc);
-    drawSparks(rc);
+    drawFarewells(rc);
     drawSpheres(rc);
   }
 }

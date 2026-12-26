@@ -13,7 +13,7 @@ export function mountPresetsPanel(sim: Simulator): void {
 
   buttons.forEach((btn) => {
     const key = btn.dataset.preset;
-    if (!isPresetKey(key)) throw new Error(`Cenário desconhecido no HTML: ${key}`);
+    if (!isPresetKey(key)) throw new Error(`Cenário desconhecido no HTML: ${String(key)}`);
     btn.addEventListener('click', () => {
       sim.loadPreset(key);
       showToast(`Cenário: ${PRESETS[key].name}`);

@@ -1,8 +1,11 @@
 # Simulador de Colisões Elásticas
 
-Simulador interativo de duas esferas colidindo dentro de um círculo, sem gravidade nem atrito. Cada
-ponto de contato (POC) é calculado no instante exato e pode ser inspecionado: normal, tangente,
-impulso e velocidades antes e depois.
+Quatro esferas colidem dentro de um círculo. Cada toque na parede prende **3 linhas** na esfera; se
+outra esfera encosta numa linha, ela é cortada. Quem perde todas as linhas some, e a última vence.
+
+O movimento segue só a mecânica, sem roteiro nem ajuda: posições e direções são sorteadas, e o resto é
+consequência. Cada contato é calculado no instante exato, com atrito, rotação e a área real de toque
+(teoria de Hertz), e pode ser inspecionado. Há também cinco experimentos clássicos com 2 esferas.
 
 É um **PWA** (Progressive Web App): abre no navegador, pode ser instalado no celular ou no computador
 e funciona sem internet depois da primeira visita.
@@ -19,11 +22,13 @@ npm run build && npm run preview  # versão final, com o modo offline ativo
 
 ## Instalar no celular
 
-O modo offline exige que o site seja aberto por **HTTPS**. O repositório já publica no GitHub Pages:
+O modo offline exige que o site seja aberto por **HTTPS**. A publicação é feita pelo Cloudflare:
 
-1. No GitHub, abra **Settings → Pages** e, em **Source**, escolha **GitHub Actions**.
-2. Envie o código para a `main` (ou rode o workflow **Publicar** manualmente).
-3. No celular, abra `https://<usuario>.github.io/colisoes/`:
+1. No painel do Cloudflare: **Workers & Pages → Create → Import a repository** e escolha este
+   repositório.
+2. Comando de build: `npm run build`. Comando de deploy: `npx wrangler deploy` (lê o
+   `wrangler.jsonc`). Cada envio para a `main` publica uma versão nova.
+3. No celular, abra o endereço `.workers.dev` que o painel mostrar:
    - **Android (Chrome):** menu ⋮ → _Instalar aplicativo_, ou o botão na aba _Config._
    - **iPhone (Safari):** Compartilhar → _Adicionar à Tela de Início_.
 
@@ -49,7 +54,7 @@ src/
   physics/        Física pura: não conhece tela nem som
   scenarios/      Cenários prontos e aleatórios
   render/         Desenho no canvas, uma camada por arquivo
-  audio/          Som das colisões (Tone.js)
+  audio/          Som sintetizado com a Web Audio nativa
   ui/             Painel, menus, atalhos e arraste
   pwa/            Offline, atualização e instalação
   app/            Liga tudo: simulador, configurações, tela de erro
@@ -61,5 +66,5 @@ docs/poc          HTML original, mantido como referência
 O fluxo é de mão única: a `ui` chama ações do `Simulator`, que altera o `World` (física), e o
 `Renderer` apenas lê o estado e desenha.
 
-**Tecnologias:** TypeScript, Vite, Tailwind CSS 4, Tone.js, Workbox (via `vite-plugin-pwa`), Vitest e
+**Tecnologias:** TypeScript, Vite, Tailwind CSS 4, Workbox (via `vite-plugin-pwa`), Vitest e
 Playwright. Não há framework de interface: quase tudo acontece no canvas, e o app fica mais leve.

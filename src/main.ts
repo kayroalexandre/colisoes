@@ -16,6 +16,7 @@ import { Layout } from './ui/layout';
 import { mountPocPanel } from './ui/poc-panel';
 import { mountPointer } from './ui/pointer';
 import { mountPresetsPanel } from './ui/presets-panel';
+import { mountScoreboard } from './ui/scoreboard';
 import { mountShortcuts } from './ui/shortcuts';
 import { mountTelemetryPanel } from './ui/telemetry-panel';
 import { showToast } from './ui/toast';
@@ -33,6 +34,7 @@ function start(): void {
   mountPresetsPanel(sim);
   mountTelemetryPanel(sim);
   mountPocPanel(sim);
+  mountScoreboard(sim);
   mountConfigPanel(sim);
   mountPointer(canvas, sim);
   mountShortcuts(sim, menu, layout);
@@ -45,7 +47,6 @@ function start(): void {
   for (const gesture of ['pointerdown', 'pointerup', 'keydown']) {
     window.addEventListener(gesture, () => void audio.unlock(), { capture: true });
   }
-  window.addEventListener('load', () => void audio.preload(), { once: true });
 
   // Os textos do canvas são refeitos quando as fontes terminam de carregar.
   void document.fonts.ready.then(() => {

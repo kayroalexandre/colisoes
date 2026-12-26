@@ -33,7 +33,7 @@ export class Camera {
     const availW = Math.max(180, this.width - view.rightReserve);
     const availH = Math.max(180, this.height - this.topInset - this.bottomInset);
     const minSide = Math.min(availW, availH);
-    const ringMargin = minSide < 340 ? 28 : minSide < 480 ? 42 : 44;
+    const ringMargin = minSide < 480 ? 20 : 36;
     this.scale = Math.max(10, Math.max(48, minSide * 0.5 - ringMargin) / arenaRadius);
   }
 

@@ -1,20 +1,20 @@
 /** Aba "POC" (detalhes e histórico) e o aviso flutuante de contato. */
-import { CONTACT_SHORT_LABEL, type Simulator } from '../app/simulator';
-import type { ContactBody } from '../physics/types';
-import type { TimedContact } from '../render/context';
+import { contactLabel, type Simulator } from '../app/simulator';
+import type { Contact, ContactBody } from '../physics/types';
+import { bodyColor } from '../render/palette';
 import { byId, onClick, setText } from './dom';
-import { CONTACT_LABEL, contactToText } from './poc-text';
+import { contactToText, impactStyle } from './poc-text';
+import { hideDragHint } from './drag-hint';
 import { showToast } from './toast';
 
-const KIND_COLOR = { ss: 'text-amber-300', w1: 'text-sky-300', w2: 'text-rose-300' } as const;
-const BODY_COLOR = ['text-sky-300', 'text-rose-300'] as const;
-
-function breakdownHtml(body: ContactBody, isWall: boolean): string {
-  const title = isWall ? 'reflexão na parede rígida' : 'antes → depois em n̂, t̂';
+function breakdownHtml(body: ContactBody): string {
+  const row = (label: string, before: number, after: number, unit: string) =>
+    `<div class="text-neutral-300">${label}: ${before.toFixed(2)} → <span class="text-white">${after.toFixed(2)}</span> ${unit}</div>`;
   return `
-    <div class="${BODY_COLOR[body.index]} font-semibold font-sans not-first:pt-1.5 not-first:border-t border-white/10">Esfera ${body.index + 1} (${title}):</div>
-    <div class="text-neutral-200">v<sub>n</sub>: ${body.vnBefore.toFixed(2)} → <span class="text-emerald-300">${body.vnAfter.toFixed(2)}</span> m/s${isWall ? ' (invertida)' : ''}</div>
-    <div class="text-neutral-300">v<sub>t</sub>: ${body.vtBefore.toFixed(2)} → <span class="text-amber-300">${body.vtAfter.toFixed(2)}</span> m/s (inalterada)</div>`;
+    <div class="font-semibold font-sans not-first:pt-1.5 not-first:border-t border-white/10" style="color: rgb(${bodyColor(body.id).base})">Esfera ${body.id + 1}, antes → depois:</div>
+    ${row('v<sub>n</sub>', body.vnBefore, body.vnAfter, 'm/s')}
+    ${row('v<sub>t</sub>', body.vtBefore, body.vtAfter, 'm/s')}
+    ${row('giro', body.spinBefore, body.spinAfter, 'rad/s')}`;
 }
 
 export function mountPocPanel(sim: Simulator): void {
@@ -29,24 +29,26 @@ export function mountPocPanel(sim: Simulator): void {
     byId('pocEmptyMsg').classList.toggle('hidden', poc !== null);
     byId('pocDetails').classList.toggle('hidden', poc === null);
     if (!poc) return;
-    setText('pocType', CONTACT_LABEL[poc.kind]);
+    setText('pocType', contactLabel(poc));
     setText('pocTime', `t = ${poc.time.toFixed(3)} s`);
     setText('pocCoord', `(${poc.x.toFixed(2)}, ${poc.y.toFixed(2)}) m`);
     setText('pocNormal', `(${poc.nx.toFixed(3)}, ${poc.ny.toFixed(3)})`);
     setText('pocImpulse', `${poc.impulse.toFixed(3)} N·s`);
-    setText('pocAngle', `${poc.angleDeg.toFixed(1)}°`);
-    byId('pocBreakdown').innerHTML = poc.bodies
-      .map((body) => breakdownHtml(body, poc.kind !== 'ss'))
-      .join('');
+    setText('pocAngle', `${poc.angleDeg.toFixed(1)}° · ${impactStyle(poc.angleDeg)}`);
+    setText('pocArea', `${(Math.PI * poc.patch.radius ** 2 * 1e4).toFixed(1)} cm²`);
+    setText('pocWidth', `${(poc.patch.radius * 200).toFixed(1)} cm`);
+    setText('pocCompression', `${(poc.patch.compression * 1000).toFixed(1)} mm`);
+    setText('pocDuration', `${(poc.patch.duration * 1000).toFixed(1)} ms`);
+    byId('pocBreakdown').innerHTML = poc.bodies.map(breakdownHtml).join('');
   };
 
-  const historyItem = (poc: TimedContact): HTMLElement => {
+  const historyItem = (poc: Contact): HTMLElement => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'poc-history-item';
     btn.setAttribute('aria-pressed', String(poc.id === sim.selectedPoc?.id));
     btn.innerHTML = `
-      <span class="${KIND_COLOR[poc.kind]} font-semibold">#${poc.id} ${CONTACT_SHORT_LABEL[poc.kind]}</span>
+      <span class="font-semibold">#${poc.id} ${contactLabel(poc)}</span>
       <span class="text-neutral-400 tabular-nums">t=${poc.time.toFixed(2)}s · ${poc.impulse.toFixed(1)} N·s</span>`;
     btn.addEventListener('click', () => sim.selectContact(poc));
     return btn;
@@ -61,14 +63,15 @@ export function mountPocPanel(sim: Simulator): void {
   sim.on('contacts', () => {
     renderDetails();
     renderHistory();
-    if (!sim.lastPoc) setChipVisible(false);
+    if (!sim.selectedPoc) setChipVisible(false);
   });
   sim.on('running', (running) => {
     if (running) setChipVisible(false);
   });
   sim.on('pausedAtContact', (poc) => {
     const impulse = `|J| = ${poc.impulse.toFixed(2)} N·s`;
-    setText('pocLiveChipText', `POC · ${CONTACT_SHORT_LABEL[poc.kind]} · ${impulse}`);
+    setText('pocLiveChipText', `POC · ${contactLabel(poc)} · ${impulse}`);
+    hideDragHint();
     setChipVisible(true);
   });
 

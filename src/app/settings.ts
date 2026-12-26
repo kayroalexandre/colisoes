@@ -25,13 +25,13 @@ export type BooleanSetting = KeysOfType<boolean>;
 type NumericSetting = KeysOfType<number>;
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
-  showVectors: true,
+  showVectors: false,
   showPocAxes: true,
   showGhosts: true,
   showTouchMarks: true,
   showTrails: true,
-  showGrid: true,
-  trailLength: 140,
+  showGrid: false,
+  trailLength: 70,
   pauseOnPoc: false,
   pauseOnlySpheres: true,
   soundEnabled: true,
@@ -46,7 +46,7 @@ const RANGES: Record<NumericSetting, readonly [number, number]> = {
   timeScale: [0.1, 3],
 };
 
-const STORAGE_KEY = 'colisoes:settings:v1';
+const STORAGE_KEY = 'colisoes:settings:v2';
 
 /** Aceita qualquer valor e devolve configurações válidas, usando o padrão no que não servir. */
 export function parseSettings(raw: unknown): Settings {

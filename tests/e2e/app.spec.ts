@@ -68,6 +68,7 @@ test('pausa, salta ao próximo POC e mostra os dados do contato', async ({ page 
   await page.locator('#pocLiveChip').click();
   await expect(page.locator('#pocDetails')).toBeVisible();
   await expect(page.locator('#pocBreakdown')).toContainText('Esfera');
+  await expect(page.locator('#pocArea')).toContainText('cm²');
   await expect(page.locator('#telKEErr')).toHaveText('0.000000%');
 });
 
@@ -90,32 +91,36 @@ test('lembra preferências e cenário depois de fechar', async ({ page }) => {
   await openTab(page, 'config');
   await page.locator('label:has(#chkGrid)').click();
   await page.reload();
-  await expect(page.locator('#chkGrid')).not.toBeChecked();
+  await expect(page.locator('#chkGrid')).toBeChecked();
   await expect(page.locator('[data-preset=heavyLight]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#e1SummaryMeta')).toContainText('10.0 kg');
+  await expect(page.locator('[data-field=summary]').first()).toContainText('10.0 kg');
 });
 
 test('reiniciar um cenário aleatório repete o mesmo cenário', async ({ page }) => {
   await page.keyboard.press('Space');
   await openTab(page, 'presets');
   await page.locator('#btnRandom').click();
-  const velocity = await page.locator('#inputVx1').inputValue();
+  const velocityInput = page.locator('[data-field=vx]').first();
+  const velocity = await velocityInput.inputValue();
   await page.keyboard.press('p');
   await page.keyboard.press('r');
-  await expect(page.locator('#inputVx1')).toHaveValue(velocity);
+  await expect(velocityInput).toHaveValue(velocity);
 });
 
 test('arrastar uma esfera pausa e depois retoma a simulação', async ({ page }) => {
   // Câmera lenta para o ponteiro alcançar a esfera, que parte de (-2.2, -0.35).
   await page.evaluate(() =>
-    localStorage.setItem('colisoes:settings:v1', JSON.stringify({ timeScale: 0.1 })),
+    localStorage.setItem(
+      'colisoes:settings:v2',
+      JSON.stringify({ timeScale: 0.1, preset: 'oblique' }),
+    ),
   );
   await page.reload();
   const { width, height } = page.viewportSize()!;
   const top = (await page.locator('#topBar').boundingBox())!.height + 6;
-  const bottom = width < 640 ? 28 : 34;
+  const bottom = 24;
   const side = Math.min(width, height - top - bottom);
-  const scale = (side / 2 - (side < 340 ? 28 : side < 480 ? 42 : 44)) / 5;
+  const scale = (side / 2 - (side < 480 ? 20 : 36)) / 5;
   const x = width / 2 - 2.2 * scale;
   const y = top + (height - top - bottom) / 2 + 0.35 * scale;
 
@@ -127,9 +132,29 @@ test('arrastar uma esfera pausa e depois retoma a simulação', async ({ page })
   await expect(page.locator('#playPauseLabel')).toHaveText('Continuar');
   const dragged = await time(page);
   await expect(page.locator('#telLz')).not.toHaveText(angularMomentum!);
-  await expect(page.locator('#e1SpeedBadge')).toHaveText('3.97 m/s'); // só a posição mudou
+  await expect(page.locator('[data-field=speed]').first()).toHaveText('3.97 m/s'); // só a posição mudou
 
   await page.mouse.up();
   await expect(page.locator('#playPauseLabel')).toHaveText('Pausar');
   await expect.poll(() => time(page)).toBeGreaterThan(dragged);
+});
+
+test('joga uma partida até restar uma esfera e começa outra', async ({ page }) => {
+  test.slow();
+  // Sorteio com semente fixa: a mesma partida em toda execução do teste.
+  await page.addInitScript(() => {
+    let seed = 7;
+    Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  });
+  await expect(page.locator('.score-chip')).toHaveCount(4);
+  await page.evaluate(() =>
+    localStorage.setItem('colisoes:settings:v2', JSON.stringify({ timeScale: 3 })),
+  );
+  await page.reload();
+  await expect(page.locator('#resultCard')).toBeVisible({ timeout: 80_000 });
+  await expect(page.locator('#resultTitle')).toContainText('venceu');
+  await expect(page.locator('.score-out')).toHaveCount(3);
+  await page.locator('#btnNewRound').click();
+  await expect(page.locator('#resultCard')).toBeHidden();
+  await expect(page.locator('.score-out')).toHaveCount(0);
 });

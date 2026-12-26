@@ -1,55 +1,73 @@
-import type { Scene } from '../physics/types';
+import type { Body, Material, Scene } from '../physics/types';
+import { randomScene } from './random';
 
-export interface Preset extends Scene {
+interface Preset {
   name: string;
+  create: () => Scene;
 }
 
+type BodySpec = Pick<Body, 'x' | 'y' | 'vx' | 'vy' | 'm' | 'r'>;
+
+/** Sem atrito e com restituição total, para comparar com as contas do caderno. */
+const IDEAL: Material = { restitution: 1, friction: 0 };
+
+const withIds = (specs: BodySpec[]): Body[] =>
+  specs.map((spec, id) => ({ ...spec, id, spin: 0, angle: 0 }));
+
+const experiment = (name: string, ...specs: BodySpec[]): Preset => ({
+  name,
+  create: () => ({
+    arenaRadius: 5,
+    bodies: withIds(specs),
+    material: { ...IDEAL },
+    linesRule: false,
+  }),
+});
+
+const PLAYER: BodySpec = { x: 0, y: 0, vx: 3.5, vy: 0, m: 1, r: 0.36 };
+
 export const PRESETS = {
-  oblique: {
-    name: 'Colisão Oblíqua',
-    arenaRadius: 5,
-    bodies: [
-      { x: -2.2, y: -0.35, vx: 3.8, vy: 1.15, m: 2, r: 0.325 },
-      { x: 1.65, y: 0.9, vx: -2.1, vy: -1.4, m: 2, r: 0.325 },
-    ],
+  survival: {
+    name: 'Últimas Linhas',
+    // Esferas idênticas: só a posição e a direção, sorteadas, decidem quem vence.
+    create: () =>
+      randomScene({
+        arenaRadius: 5,
+        bodies: withIds([PLAYER, PLAYER, PLAYER, PLAYER]),
+        material: { restitution: 1, friction: 0.12 },
+        linesRule: true,
+      }),
   },
-  headon: {
-    name: 'Frontal (m₁ = m₂)',
-    arenaRadius: 5,
-    bodies: [
-      { x: -2.4, y: 0, vx: 4.2, vy: 0, m: 3, r: 0.35 },
-      { x: 2.2, y: 0, vx: -1.5, vy: 0, m: 3, r: 0.35 },
-    ],
-  },
-  heavyLight: {
-    name: 'Massa 10:1',
-    arenaRadius: 5,
-    bodies: [
-      { x: -1.8, y: 0.25, vx: 2.4, vy: 0.6, m: 10, r: 0.525 },
-      { x: 2.2, y: 0.95, vx: -3.2, vy: -1, m: 1, r: 0.21 },
-    ],
-  },
-  grazing: {
-    name: 'Tangencial (Raspão)',
-    arenaRadius: 5,
-    bodies: [
-      { x: -2.4, y: -0.31, vx: 3.6, vy: 0, m: 2.5, r: 0.325 },
-      { x: 2, y: 0.26, vx: -3, vy: 0, m: 2.5, r: 0.325 },
-    ],
-  },
-  symmetric: {
-    name: 'Dança Simétrica',
-    arenaRadius: 5,
-    bodies: [
-      { x: -2.6, y: 0, vx: 0, vy: 3.6, m: 2, r: 0.3 },
-      { x: 2.6, y: 0, vx: 0, vy: -3.6, m: 2, r: 0.3 },
-    ],
-  },
+  oblique: experiment(
+    'Colisão Oblíqua',
+    { x: -2.2, y: -0.35, vx: 3.8, vy: 1.15, m: 2, r: 0.325 },
+    { x: 1.65, y: 0.9, vx: -2.1, vy: -1.4, m: 2, r: 0.325 },
+  ),
+  headon: experiment(
+    'Frontal (m₁ = m₂)',
+    { x: -2.4, y: 0, vx: 4.2, vy: 0, m: 3, r: 0.35 },
+    { x: 2.2, y: 0, vx: -1.5, vy: 0, m: 3, r: 0.35 },
+  ),
+  heavyLight: experiment(
+    'Massa 10:1',
+    { x: -1.8, y: 0.25, vx: 2.4, vy: 0.6, m: 10, r: 0.525 },
+    { x: 2.2, y: 0.95, vx: -3.2, vy: -1, m: 1, r: 0.21 },
+  ),
+  grazing: experiment(
+    'Tangencial (Raspão)',
+    { x: -2.4, y: -0.31, vx: 3.6, vy: 0, m: 2.5, r: 0.325 },
+    { x: 2, y: 0.26, vx: -3, vy: 0, m: 2.5, r: 0.325 },
+  ),
+  symmetric: experiment(
+    'Dança Simétrica',
+    { x: -2.6, y: 0, vx: 0, vy: 3.6, m: 2, r: 0.3 },
+    { x: 2.6, y: 0, vx: 0, vy: -3.6, m: 2, r: 0.3 },
+  ),
 } satisfies Record<string, Preset>;
 
 export type PresetKey = keyof typeof PRESETS;
 
-export const DEFAULT_PRESET: PresetKey = 'oblique';
+export const DEFAULT_PRESET: PresetKey = 'survival';
 
 export function isPresetKey(value: unknown): value is PresetKey {
   return typeof value === 'string' && Object.hasOwn(PRESETS, value);

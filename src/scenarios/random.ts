@@ -2,6 +2,8 @@ import type { Body, Point, Scene } from '../physics/types';
 
 type Random = () => number;
 
+const MIN_GAP = 0.3;
+
 function randomPoint(maxDistance: number, random: Random): Point {
   const angle = random() * Math.PI * 2;
   // A raiz quadrada distribui os pontos por área, sem concentrar no centro.
@@ -9,25 +11,26 @@ function randomPoint(maxDistance: number, random: Random): Point {
   return { x: Math.cos(angle) * distance, y: Math.sin(angle) * distance };
 }
 
-/** Sorteia posições e velocidades mantendo a arena, as massas e os raios da cena. */
+/** Sorteia posição e direção de cada esfera, mantendo massa, raio e rapidez. */
 export function randomScene(base: Scene, random: Random = Math.random): Scene {
-  const [b1, b2] = base.bodies;
-  let p1: Point = { x: -1.5, y: 0 };
-  let p2: Point = { x: 1.5, y: 0 };
-  for (let attempt = 0; attempt < 220; attempt++) {
-    const c1 = randomPoint(base.arenaRadius - b1.r - 0.15, random);
-    const c2 = randomPoint(base.arenaRadius - b2.r - 0.15, random);
-    if (Math.hypot(c2.x - c1.x, c2.y - c1.y) > b1.r + b2.r + 0.35) {
-      p1 = c1;
-      p2 = c2;
-      break;
+  const placed: Body[] = [];
+  for (const body of base.bodies) {
+    let point: Point = body;
+    for (let attempt = 0; attempt < 400; attempt++) {
+      point = randomPoint(base.arenaRadius - body.r - MIN_GAP, random);
+      const { x, y } = point;
+      if (placed.every((o) => Math.hypot(x - o.x, y - o.y) > body.r + o.r + MIN_GAP)) break;
     }
-  }
-
-  const launch = (body: Body, point: Point): Body => {
-    const speed = 1.9 + random() * 3.8;
+    const speed = Math.hypot(body.vx, body.vy);
     const angle = random() * Math.PI * 2;
-    return { ...body, ...point, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed };
-  };
-  return { arenaRadius: base.arenaRadius, bodies: [launch(b1, p1), launch(b2, p2)] };
+    placed.push({
+      ...body,
+      ...point,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      spin: 0,
+      angle: 0,
+    });
+  }
+  return { ...base, bodies: placed };
 }

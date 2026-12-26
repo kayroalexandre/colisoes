@@ -1,41 +1,55 @@
-/** Resolução elástica (e = 1) dos contatos. Altera as esferas recebidas. */
-import type { Body, BodyIndex, BodyPair, Contact, ContactBody, Velocity } from './types';
+/** Resolução dos contatos com restituição, atrito de Coulomb e rotação. Altera as esferas. */
+import { contactPatch, sphereCurvatureRadius, wallCurvatureRadius } from './patch';
+import type { Body, Contact, ContactBody, Material } from './types';
 
 /** Contato ainda sem identificação e instante, que são atribuídos pelo `World`. */
 export type RawContact = Omit<Contact, 'id' | 'time'>;
 
-function contactAngleDeg(normalSpeed: number, speed: number): number {
-  if (speed <= 1e-12) return 0;
-  return (Math.acos(Math.min(1, Math.abs(normalSpeed) / speed)) * 180) / Math.PI;
+/** Momento de inércia de uma esfera maciça (kg·m²) */
+export function inertia(body: Body): number {
+  return 0.4 * body.m * body.r * body.r;
 }
 
-function describeBody(
-  index: BodyIndex,
-  body: Body,
-  before: Velocity,
-  nx: number,
-  ny: number,
-): ContactBody {
-  const tx = -ny;
-  const ty = nx;
+/**
+ * O atrito tenta zerar o deslizamento entre as superfícies, mas não passa de μ·J.
+ * Numa esfera maciça, a rotação deixa a massa tangencial em 2/7 da massa normal.
+ */
+function frictionImpulse(slip: number, mass: number, normalImpulse: number, mu: number): number {
+  const limit = mu * normalImpulse;
+  return Math.max(-limit, Math.min(limit, (-slip * mass * 2) / 7));
+}
+
+function contactAngleDeg(normalSpeed: number, tangentSpeed: number): number {
+  return (Math.atan2(Math.abs(tangentSpeed), Math.abs(normalSpeed)) * 180) / Math.PI;
+}
+
+function describe(before: Body, after: Body, nx: number, ny: number): ContactBody {
   return {
-    index,
-    center: { x: body.x, y: body.y },
-    before,
-    after: { vx: body.vx, vy: body.vy },
+    id: after.id,
+    center: { x: after.x, y: after.y },
+    before: { vx: before.vx, vy: before.vy },
+    after: { vx: after.vx, vy: after.vy },
     vnBefore: before.vx * nx + before.vy * ny,
-    vnAfter: body.vx * nx + body.vy * ny,
-    vtBefore: before.vx * tx + before.vy * ty,
-    vtAfter: body.vx * tx + body.vy * ty,
+    vnAfter: after.vx * nx + after.vy * ny,
+    vtBefore: before.vy * nx - before.vx * ny,
+    vtAfter: after.vy * nx - after.vx * ny,
+    spinBefore: before.spin,
+    spinAfter: after.spin,
   };
 }
 
-/** Reflexão na parede: v′ = v − 2(v·n̂)n̂ */
-export function resolveWall(body: Body, index: BodyIndex, arenaRadius: number): RawContact | null {
+/** Contato com a parede circular. A normal aponta do centro para fora. */
+export function resolveWall(
+  body: Body,
+  arenaRadius: number,
+  { restitution, friction }: Material,
+): RawContact | null {
   const dist = Math.hypot(body.x, body.y);
   if (dist < 1e-14) return null;
   const nx = body.x / dist;
   const ny = body.y / dist;
+  const tx = -ny;
+  const ty = nx;
 
   // Projeta na superfície interna para impedir qualquer escape numérico.
   const limit = arenaRadius - body.r;
@@ -44,34 +58,46 @@ export function resolveWall(body: Body, index: BodyIndex, arenaRadius: number): 
     body.y = ny * limit;
   }
 
-  const before = { vx: body.vx, vy: body.vy };
-  const vn = before.vx * nx + before.vy * ny;
+  const before = { ...body };
+  const vn = body.vx * nx + body.vy * ny;
+  const vt = body.vx * tx + body.vy * ty;
   if (vn <= 0) return null;
 
-  body.vx = before.vx - 2 * vn * nx;
-  body.vy = before.vy - 2 * vn * ny;
+  const jn = (1 + restitution) * body.m * vn;
+  const jt = frictionImpulse(vt + body.spin * body.r, body.m, jn, friction);
+  body.vx += (jt * tx - jn * nx) / body.m;
+  body.vy += (jt * ty - jn * ny) / body.m;
+  body.spin += (body.r * jt) / inertia(body);
 
   return {
-    kind: index === 0 ? 'w1' : 'w2',
+    kind: 'wall',
     x: nx * arenaRadius,
     y: ny * arenaRadius,
     nx,
     ny,
-    tx: -ny,
-    ty: nx,
-    impulse: 2 * body.m * vn,
-    angleDeg: contactAngleDeg(vn, Math.hypot(before.vx, before.vy)),
-    bodies: [describeBody(index, body, before, nx, ny)],
+    tx,
+    ty,
+    impulse: jn,
+    frictionImpulse: Math.abs(jt),
+    angleDeg: contactAngleDeg(vn, vt),
+    patch: contactPatch(wallCurvatureRadius(body.r, arenaRadius), body.m, vn),
+    bodies: [describe(before, body, nx, ny)],
   };
 }
 
-/** Colisão entre esferas: J = −2μ(Δv·n̂), com μ = m₁m₂/(m₁+m₂) */
-export function resolveSpheres([b1, b2]: BodyPair): RawContact | null {
+/** Contato entre esferas. A normal aponta de `b1` para `b2`. */
+export function resolveSpheres(
+  b1: Body,
+  b2: Body,
+  { restitution, friction }: Material,
+): RawContact | null {
   const dx = b2.x - b1.x;
   const dy = b2.y - b1.y;
   const dist = Math.hypot(dx, dy);
   const nx = dist > 1e-14 ? dx / dist : 1;
   const ny = dist > 1e-14 ? dy / dist : 0;
+  const tx = -ny;
+  const ty = nx;
 
   // Separação ponderada pelo inverso da massa: preserva o centro de massa.
   const overlap = b1.r + b2.r - dist;
@@ -83,30 +109,38 @@ export function resolveSpheres([b1, b2]: BodyPair): RawContact | null {
     b2.y += ny * overlap * (b1.m / total);
   }
 
-  const before1 = { vx: b1.vx, vy: b1.vy };
-  const before2 = { vx: b2.vx, vy: b2.vy };
-  const dvx = before2.vx - before1.vx;
-  const dvy = before2.vy - before1.vy;
+  const before1 = { ...b1 };
+  const before2 = { ...b2 };
+  const dvx = b2.vx - b1.vx;
+  const dvy = b2.vy - b1.vy;
   const relN = dvx * nx + dvy * ny;
+  const relT = dvx * tx + dvy * ty;
   if (relN >= 0) return null;
 
-  const reducedMass = (b1.m * b2.m) / (b1.m + b2.m);
-  const j = -2 * reducedMass * relN;
-  b1.vx -= (j / b1.m) * nx;
-  b1.vy -= (j / b1.m) * ny;
-  b2.vx += (j / b2.m) * nx;
-  b2.vy += (j / b2.m) * ny;
+  const mass = (b1.m * b2.m) / (b1.m + b2.m);
+  const jn = -(1 + restitution) * mass * relN;
+  const jt = frictionImpulse(relT - b1.spin * b1.r - b2.spin * b2.r, mass, jn, friction);
+  const jx = jn * nx + jt * tx;
+  const jy = jn * ny + jt * ty;
+  b1.vx -= jx / b1.m;
+  b1.vy -= jy / b1.m;
+  b2.vx += jx / b2.m;
+  b2.vy += jy / b2.m;
+  b1.spin -= (b1.r * jt) / inertia(b1);
+  b2.spin -= (b2.r * jt) / inertia(b2);
 
   return {
-    kind: 'ss',
+    kind: 'spheres',
     x: b1.x + nx * b1.r,
     y: b1.y + ny * b1.r,
     nx,
     ny,
-    tx: -ny,
-    ty: nx,
-    impulse: j,
-    angleDeg: contactAngleDeg(relN, Math.hypot(dvx, dvy)),
-    bodies: [describeBody(0, b1, before1, nx, ny), describeBody(1, b2, before2, nx, ny)],
+    tx,
+    ty,
+    impulse: jn,
+    frictionImpulse: Math.abs(jt),
+    angleDeg: contactAngleDeg(relN, relT),
+    patch: contactPatch(sphereCurvatureRadius(b1.r, b2.r), mass, -relN),
+    bodies: [describe(before1, b1, nx, ny), describe(before2, b2, nx, ny)],
   };
 }

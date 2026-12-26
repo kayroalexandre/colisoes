@@ -29,7 +29,7 @@ export function mountConfigPanel(sim: Simulator): void {
 
   onClick('btnTestSound', () => {
     sim.updateSettings({ soundEnabled: true });
-    void sim.audio.unlock().then(() => sim.audio.play('ss', 12, 0.325));
+    void sim.audio.unlock().then(() => sim.audio.victory());
   });
 
   const render = () => {

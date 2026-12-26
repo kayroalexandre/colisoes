@@ -2,7 +2,15 @@
  * Detecção contínua de colisão (CCD): em vez de checar sobreposição a cada quadro,
  * resolve a equação quadrática que dá o instante exato do contato.
  */
-import type { Body, BodyPair, CollisionEvent } from './types';
+import type { Body, Line } from './types';
+
+/** Próxima colisão prevista. `b` é nulo quando `a` vai tocar a parede. */
+export interface CollisionEvent {
+  /** Tempo até o contato (s) */
+  t: number;
+  a: Body;
+  b: Body | null;
+}
 
 /** Tolerância aplicada às distâncias ao quadrado (m²). */
 const EPS_DIST = 1e-10;
@@ -57,12 +65,49 @@ export function timeToSphere(b1: Body, b2: Body): number {
   return c / (-b + Math.sqrt(disc));
 }
 
-/** Próximo contato do sistema, ou `null` se nada vai colidir. */
-export function findNextEvent(bodies: BodyPair, arenaRadius: number): CollisionEvent | null {
-  let next: CollisionEvent = { kind: 'ss', t: timeToSphere(bodies[0], bodies[1]) };
-  const t1 = timeToWall(bodies[0], arenaRadius);
-  if (t1 < next.t) next = { kind: 'w1', t: t1 };
-  const t2 = timeToWall(bodies[1], arenaRadius);
-  if (t2 < next.t) next = { kind: 'w2', t: t2 };
-  return Number.isFinite(next.t) ? next : null;
+/** Próxima colisão do sistema, ou `null` se nada vai colidir. */
+export function findNextCollision(bodies: Body[], arenaRadius: number): CollisionEvent | null {
+  let next: CollisionEvent | null = null;
+  const consider = (t: number, a: Body, b: Body | null) => {
+    if (t < (next?.t ?? Infinity)) next = { t, a, b };
+  };
+  bodies.forEach((a, i) => {
+    for (const b of bodies.slice(i + 1)) consider(timeToSphere(a, b), a, b);
+    consider(timeToWall(a, arenaRadius), a, null);
+  });
+  return next;
+}
+
+const CUT_TOLERANCE = 1e-7;
+/** Quase sempre bastam poucas. O teto alto cobre quem anda quase paralelo à linha. */
+const MAX_CUT_ITERATIONS = 5000;
+
+/**
+ * Tempo até a superfície de `body` encostar na linha, limitado a `horizon`.
+ *
+ * A linha gira e estica, pois segue a esfera dona. Em vez de resolver uma equação de
+ * 4º grau, usa avanço conservador: anda sempre um tempo em que, na maior velocidade de
+ * aproximação possível, o toque ainda não teria como acontecer. Assim nunca pula um corte.
+ */
+export function timeToCut(body: Body, line: Line, owner: Body, horizon: number): number {
+  // O ponto s da linha (0 na parede, 1 na dona) se move a s·v, daí o máximo nos extremos.
+  const maxSpeed = Math.max(
+    Math.hypot(body.vx, body.vy),
+    Math.hypot(body.vx - owner.vx, body.vy - owner.vy),
+  );
+  let t = 0;
+  for (let i = 0; i < MAX_CUT_ITERATIONS; i++) {
+    const px = body.x + body.vx * t - line.x;
+    const py = body.y + body.vy * t - line.y;
+    const lx = owner.x + owner.vx * t - line.x;
+    const ly = owner.y + owner.vy * t - line.y;
+    const s = Math.max(0, Math.min(1, (px * lx + py * ly) / (lx * lx + ly * ly)));
+    const gap = Math.hypot(px - lx * s, py - ly * s) - body.r;
+    if (gap <= CUT_TOLERANCE) return t;
+    if (maxSpeed === 0) return Infinity;
+    t += gap / maxSpeed;
+    if (t > horizon) return Infinity;
+  }
+  // Distância praticamente constante: a busca recomeça do início do próximo intervalo.
+  return Infinity;
 }

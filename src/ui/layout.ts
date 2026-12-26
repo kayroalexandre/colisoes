@@ -73,7 +73,8 @@ export class Layout {
         height,
         dpr: Math.min(window.devicePixelRatio || 1, 3),
         topInset: Math.max(54, Math.min(120, topHeight + 6)),
-        bottomInset: width < 640 ? 28 : 34,
+        // Reserva a faixa do placar, que só existe no jogo das linhas.
+        bottomInset: this.sim.world.linesRule ? 76 : 24,
         rightReserve: reserve,
       },
       this.sim.world.arenaRadius,
@@ -86,7 +87,7 @@ export class Layout {
     this.toggle.classList.toggle('lg:hidden', reserve > 0);
     const center = reserve > 0 ? `calc(50% - ${reserve * 0.5}px)` : '50%';
     byId('pocLiveChip').style.left = center;
-    byId('dragHint').style.left = center;
+    for (const id of ['dragHint', 'scoreboard', 'resultCard']) byId(id).style.left = center;
 
     // Redesenha já: mudar o tamanho apaga o canvas e esperar o quadro causaria um pisco.
     this.renderer.draw(this.sim, performance.now());

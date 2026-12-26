@@ -120,11 +120,44 @@
       <!-- Dica Efêmera (aparece suavemente no início e desaparece sozinha) -->
       <div
         id="dragHint"
-        class="pointer-events-none absolute bottom-[max(0.95rem,env(safe-area-inset-bottom))] sm:bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-8.5rem)] sm:max-w-[calc(100vw-11rem)] px-3 py-1 rounded-full bg-neutral-950/75 border border-white/10 text-[10px] sm:text-[11px] text-neutral-300 backdrop-blur-md text-center leading-snug transition-opacity duration-500 hud-shift-center"
+        class="pointer-events-none absolute top-[calc(env(safe-area-inset-top)+4.5rem)] sm:top-[76px] left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] text-[11px] text-neutral-400 text-center transition-opacity duration-500 hud-shift-center"
       >
         Arraste as esferas ou as pontas dos vetores<span class="hidden sm:inline">
           · Pressione <span class="font-mono text-neutral-100">Espaço</span> para pausar</span
         >
+      </div>
+
+      <!-- Placar: linhas restantes de cada esfera -->
+      <div
+        id="scoreboard"
+        class="hidden pointer-events-none absolute bottom-[max(1.1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 flex gap-1.5 sm:gap-2 hud-shift-center"
+      ></div>
+
+      <!-- Fim de partida -->
+      <div
+        id="resultCard"
+        role="status"
+        class="hidden pointer-events-auto absolute top-1/2 left-1/2 -translate-1/2 w-64 rounded-3xl glass-drawer p-5 text-center hud-shift-center"
+      >
+        <div class="body-dot mx-auto mb-3 size-9!"></div>
+        <h2 id="resultTitle" class="text-lg font-semibold tracking-tight text-white"></h2>
+        <p id="resultDetail" class="mt-1 text-xs text-neutral-400 tabular-nums"></p>
+        <div class="mt-4 grid gap-2">
+          <button
+            id="btnNewRound"
+            type="button"
+            class="btn-sim rounded-xl bg-white py-2.5 text-xs font-semibold text-neutral-950 hover:bg-neutral-200"
+          >
+            Nova partida
+          </button>
+          <button
+            id="btnReplay"
+            type="button"
+            class="btn-sim rounded-xl py-2 text-xs font-medium text-neutral-300 hover:text-white"
+          >
+            Rever esta
+          </button>
+        </div>
       </div>
 
       <!-- Menu Único Expansível de Controles (Canto Inferior Direito) -->
@@ -400,9 +433,7 @@
           <h2 class="text-sm font-semibold text-neutral-100 tracking-tight">
             Inspetor &amp; Controles
           </h2>
-          <p class="text-[11px] text-neutral-400">
-            Sistema isolado · Sem gravidade ou atrito · e = 1
-          </p>
+          <p class="text-[11px] text-neutral-400">Sem gravidade · Movimento só por colisões</p>
           <!-- Leitura compacta de conservação mantida dentro do painel -->
           <button
             id="btnEnergyChip"
@@ -538,225 +569,157 @@
             />
           </div>
 
-          <!-- Esfera 1 (Accordion) -->
-          <details
-            open
-            class="rounded-2xl bg-[#171717]/90 border border-sky-400/20 overflow-hidden group"
-          >
-            <summary
-              class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
-            >
-              <div class="flex items-center gap-2.5">
-                <span
-                  class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-200 via-sky-400 to-sky-700 shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-                ></span>
-                <div>
-                  <h3 class="text-xs font-semibold text-sky-200">Esfera 1 (Azul)</h3>
-                  <p id="e1SummaryMeta" class="text-[10px] font-mono text-neutral-400">
-                    m = 2.0 kg · r = 0.325 m
-                  </p>
-                </div>
+          <!-- Material -->
+          <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
+            <h3 class="text-xs font-semibold text-neutral-100">Material</h3>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <label for="sliderRestitution" class="text-neutral-400">Elasticidade (e)</label>
+                <span id="valRestitution" class="font-mono text-neutral-200 tabular-nums"></span>
               </div>
-              <div class="flex items-center gap-2">
-                <span
-                  id="e1SpeedBadge"
-                  class="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 tabular-nums"
-                  >0.00 m/s</span
-                >
-                <svg
-                  class="accordion-chevron w-4 h-4 text-neutral-400"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </div>
-            </summary>
-            <div class="px-3.5 pb-3.5 pt-1 border-t border-white/5 space-y-3">
-              <div>
-                <div class="flex justify-between text-[11px] mb-1">
-                  <span class="text-neutral-400">Massa (m₁)</span>
-                  <span id="valM1" class="font-mono text-neutral-200 tabular-nums">2.0 kg</span>
-                </div>
-                <input
-                  id="sliderM1"
-                  aria-label="Massa da esfera 1"
-                  type="range"
-                  min="0.5"
-                  max="20"
-                  step="0.5"
-                  value="2.0"
-                  class="accent-cyan-thumb"
-                />
-              </div>
-              <div>
-                <div class="flex justify-between text-[11px] mb-1">
-                  <span class="text-neutral-400">Raio (r₁)</span>
-                  <span id="valR1" class="font-mono text-neutral-200 tabular-nums">0.325 m</span>
-                </div>
-                <input
-                  id="sliderR1"
-                  aria-label="Raio da esfera 1"
-                  type="range"
-                  min="0.10"
-                  max="0.90"
-                  step="0.005"
-                  value="0.325"
-                  class="accent-cyan-thumb"
-                />
-              </div>
-              <div class="grid grid-cols-2 gap-2 pt-0.5">
-                <label class="block">
-                  <span class="text-[10px] text-neutral-400 block mb-1">Vel. X (m/s)</span>
-                  <input
-                    id="inputVx1"
-                    type="number"
-                    step="0.5"
-                    class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-sky-400/70 focus:outline-none"
-                  />
-                </label>
-                <label class="block">
-                  <span class="text-[10px] text-neutral-400 block mb-1">Vel. Y (m/s)</span>
-                  <input
-                    id="inputVy1"
-                    type="number"
-                    step="0.5"
-                    class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-sky-400/70 focus:outline-none"
-                  />
-                </label>
-              </div>
-              <button
-                id="btnApplyV1"
-                type="button"
-                class="btn-sim w-full py-2 rounded-xl text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/30"
-              >
-                Aplicar velocidade em E1
-              </button>
+              <input
+                id="sliderRestitution"
+                type="range"
+                min="0.5"
+                max="1"
+                step="0.01"
+                class="accent-neutral-thumb"
+              />
             </div>
-          </details>
-
-          <!-- Esfera 2 (Accordion) -->
-          <details
-            open
-            class="rounded-2xl bg-[#171717]/90 border border-rose-400/20 overflow-hidden group"
-          >
-            <summary
-              class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
-            >
-              <div class="flex items-center gap-2.5">
-                <span
-                  class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-rose-200 via-rose-400 to-rose-700 shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-                ></span>
-                <div>
-                  <h3 class="text-xs font-semibold text-rose-200">Esfera 2 (Coral)</h3>
-                  <p id="e2SummaryMeta" class="text-[10px] font-mono text-neutral-400">
-                    m = 2.0 kg · r = 0.325 m
-                  </p>
-                </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <label for="sliderFriction" class="text-neutral-400">Atrito (μ)</label>
+                <span id="valFriction" class="font-mono text-neutral-200 tabular-nums"></span>
               </div>
-              <div class="flex items-center gap-2">
-                <span
-                  id="e2SpeedBadge"
-                  class="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-200 tabular-nums"
-                  >0.00 m/s</span
-                >
-                <svg
-                  class="accordion-chevron w-4 h-4 text-neutral-400"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </div>
-            </summary>
-            <div class="px-3.5 pb-3.5 pt-1 border-t border-white/5 space-y-3">
-              <div>
-                <div class="flex justify-between text-[11px] mb-1">
-                  <span class="text-neutral-400">Massa (m₂)</span>
-                  <span id="valM2" class="font-mono text-neutral-200 tabular-nums">2.0 kg</span>
-                </div>
-                <input
-                  id="sliderM2"
-                  aria-label="Massa da esfera 2"
-                  type="range"
-                  min="0.5"
-                  max="20"
-                  step="0.5"
-                  value="2.0"
-                  class="accent-rose-thumb"
-                />
-              </div>
-              <div>
-                <div class="flex justify-between text-[11px] mb-1">
-                  <span class="text-neutral-400">Raio (r₂)</span>
-                  <span id="valR2" class="font-mono text-neutral-200 tabular-nums">0.325 m</span>
-                </div>
-                <input
-                  id="sliderR2"
-                  aria-label="Raio da esfera 2"
-                  type="range"
-                  min="0.10"
-                  max="0.90"
-                  step="0.005"
-                  value="0.325"
-                  class="accent-rose-thumb"
-                />
-              </div>
-              <div class="grid grid-cols-2 gap-2 pt-0.5">
-                <label class="block">
-                  <span class="text-[10px] text-neutral-400 block mb-1">Vel. X (m/s)</span>
-                  <input
-                    id="inputVx2"
-                    type="number"
-                    step="0.5"
-                    class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-rose-400/70 focus:outline-none"
-                  />
-                </label>
-                <label class="block">
-                  <span class="text-[10px] text-neutral-400 block mb-1">Vel. Y (m/s)</span>
-                  <input
-                    id="inputVy2"
-                    type="number"
-                    step="0.5"
-                    class="w-full rounded-xl bg-black/45 border border-white/10 px-2.5 py-1.5 text-base sm:text-xs font-mono text-neutral-100 focus:border-rose-400/70 focus:outline-none"
-                  />
-                </label>
-              </div>
-              <button
-                id="btnApplyV2"
-                type="button"
-                class="btn-sim w-full py-2 rounded-xl text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/30"
-              >
-                Aplicar velocidade em E2
-              </button>
+              <input
+                id="sliderFriction"
+                type="range"
+                min="0"
+                max="0.6"
+                step="0.01"
+                class="accent-neutral-thumb"
+              />
             </div>
-          </details>
+            <p class="text-[10px] text-neutral-400 leading-relaxed">
+              Com elasticidade 1, a batida devolve toda a energia. O atrito faz as esferas girarem
+              nos toques de lado e consome um pouco de energia.
+            </p>
+          </div>
 
-          <p class="text-[11px] text-neutral-400 leading-relaxed px-1.5">
-            Nota física: como o sistema não possui atrito nem gravidade, a energia cinética total e
-            o momento angular em relação ao centro do círculo permanecem constantes.
-          </p>
+          <div id="bodyCards" class="space-y-3"></div>
+          <template id="bodyTemplate">
+            <details class="body-card">
+              <summary
+                class="px-3.5 py-3 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+              >
+                <div class="flex items-center gap-2.5">
+                  <span class="body-dot"></span>
+                  <div>
+                    <h3 data-field="name" class="text-xs font-semibold text-neutral-100"></h3>
+                    <p data-field="summary" class="text-[10px] font-mono text-neutral-400"></p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span
+                    data-field="speed"
+                    class="font-mono text-[11px] text-neutral-200 tabular-nums"
+                  ></span>
+                  <svg
+                    class="accordion-chevron w-4 h-4 text-neutral-400"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </div>
+              </summary>
+              <div class="body-fields px-3.5 pb-3.5 pt-3 border-t border-white/5 space-y-3">
+                <div>
+                  <div class="flex justify-between text-[11px] mb-1">
+                    <span class="text-neutral-400">Massa</span>
+                    <span
+                      data-field="massValue"
+                      class="font-mono text-neutral-200 tabular-nums"
+                    ></span>
+                  </div>
+                  <input
+                    data-field="mass"
+                    type="range"
+                    min="0.5"
+                    max="20"
+                    step="0.5"
+                    class="accent-body-thumb"
+                  />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] mb-1">
+                    <span class="text-neutral-400">Raio</span>
+                    <span
+                      data-field="radiusValue"
+                      class="font-mono text-neutral-200 tabular-nums"
+                    ></span>
+                  </div>
+                  <input
+                    data-field="radius"
+                    type="range"
+                    min="0.10"
+                    max="0.90"
+                    step="0.005"
+                    class="accent-body-thumb"
+                  />
+                </div>
+                <div class="flex justify-between text-[11px]">
+                  <span class="text-neutral-400">Rotação</span>
+                  <span data-field="spin" class="font-mono text-neutral-200 tabular-nums"></span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="block">
+                    <span class="text-[10px] text-neutral-400 block mb-1">Vel. X (m/s)</span>
+                    <input data-field="vx" type="number" step="0.5" class="body-number" />
+                  </label>
+                  <label class="block">
+                    <span class="text-[10px] text-neutral-400 block mb-1">Vel. Y (m/s)</span>
+                    <input data-field="vy" type="number" step="0.5" class="body-number" />
+                  </label>
+                </div>
+                <button
+                  data-field="apply"
+                  type="button"
+                  class="btn-sim w-full py-2 rounded-xl text-[11px] font-semibold bg-white/[0.07] hover:bg-white/[0.12] text-neutral-100 border border-white/15"
+                >
+                  Aplicar velocidade
+                </button>
+              </div>
+            </details>
+          </template>
         </div>
 
         <!-- ABA 2: CENÁRIOS PRONTOS -->
         <div id="tab-presets" class="tab-panel hidden space-y-3">
           <div class="rounded-2xl bg-[#171717]/90 border border-white/10 p-3.5 space-y-3">
             <div class="flex items-center justify-between">
-              <h3 class="text-xs font-semibold text-neutral-100">Cenários Pré-configurados</h3>
+              <h3 class="text-xs font-semibold text-neutral-100">Cenários</h3>
               <button
                 id="btnRandom"
                 type="button"
                 class="btn-sim text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-neutral-200 border border-white/15"
               >
-                Aleatório
+                Sortear posições
               </button>
             </div>
 
             <div class="space-y-2">
+              <button data-preset="survival" type="button" class="preset-btn">
+                <div class="text-xs font-semibold text-neutral-100">Últimas Linhas (4 esferas)</div>
+                <div class="text-[10px] text-neutral-400 mt-0.5">
+                  Cada toque na parede prende 3 linhas. Quem perde todas some, e a última vence
+                </div>
+              </button>
+              <p class="pt-2 text-[10px] font-semibold text-neutral-500">
+                Experimentos com 2 esferas
+              </p>
               <button data-preset="oblique" type="button" class="preset-btn">
                 <div class="text-xs font-semibold text-neutral-100">Colisão Oblíqua</div>
                 <div class="text-[10px] text-neutral-400 mt-0.5">
@@ -815,7 +778,7 @@
               <h3 class="text-xs font-semibold text-neutral-100">Invariantes do Sistema</h3>
               <span
                 class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-300"
-                >e = 1.00</span
+                >balanço fechado</span
               >
             </div>
 
@@ -825,14 +788,14 @@
               >
                 <div>
                   <div class="text-[10px] font-sans text-neutral-400">
-                    Energia Cinética Total (E<sub>c</sub>)
+                    Energia Cinética (translação + rotação)
                   </div>
                   <div id="telKE" class="text-sm font-semibold text-neutral-100 tabular-nums">
                     0.0000 J
                   </div>
                 </div>
                 <div class="text-right">
-                  <div class="text-[10px] font-sans text-neutral-400">Desvio relativo</div>
+                  <div class="text-[10px] font-sans text-neutral-400">Erro de conta</div>
                   <div id="telKEErr" class="text-xs font-semibold text-emerald-400 tabular-nums">
                     0.000000%
                   </div>
@@ -851,7 +814,7 @@
                   </div>
                 </div>
                 <div class="text-right">
-                  <div class="text-[10px] font-sans text-neutral-400">Desvio relativo</div>
+                  <div class="text-[10px] font-sans text-neutral-400">Erro de conta</div>
                   <div id="telLzErr" class="text-xs font-semibold text-emerald-400 tabular-nums">
                     0.000000%
                   </div>
@@ -860,13 +823,17 @@
 
               <div class="p-2.5 rounded-xl bg-black/35 border border-white/10">
                 <div class="text-[10px] font-sans text-neutral-400 mb-0.5">
-                  Momento Linear Instantâneo (P = m₁v₁ + m₂v₂)
+                  Dissipada em atrito e calor
+                </div>
+                <div id="telDissipated" class="text-xs text-neutral-200 tabular-nums">0.0000 J</div>
+                <div class="text-[10px] font-sans text-neutral-400 mt-2 mb-0.5">
+                  Momento Linear Instantâneo (P = Σ m·v)
                 </div>
                 <div id="telMomentum" class="text-xs text-neutral-200 tabular-nums">
                   (0.00, 0.00) kg·m/s
                 </div>
                 <div class="text-[10px] font-sans text-neutral-500 mt-1">
-                  Conservado em colisões E1↔E2; varia nas batidas com a parede rígida.
+                  Conservado entre esferas; varia nas batidas com a parede rígida.
                 </div>
               </div>
             </div>
@@ -874,16 +841,18 @@
             <!-- Contadores (cor usada para identificar cada tipo de evento) -->
             <div class="grid grid-cols-3 gap-2 pt-1 text-center font-mono">
               <div class="rounded-xl bg-black/30 border border-white/10 py-2">
-                <div id="countSS" class="text-sm font-bold text-amber-300 tabular-nums">0</div>
-                <div class="text-[10px] font-sans text-neutral-400">E1 ↔ E2</div>
+                <div id="countSpheres" class="text-sm font-bold text-neutral-100 tabular-nums">
+                  0
+                </div>
+                <div class="text-[10px] font-sans text-neutral-400">Entre esferas</div>
               </div>
               <div class="rounded-xl bg-black/30 border border-white/10 py-2">
-                <div id="countW1" class="text-sm font-bold text-sky-300 tabular-nums">0</div>
-                <div class="text-[10px] font-sans text-neutral-400">E1 ↔ Parede</div>
+                <div id="countWall" class="text-sm font-bold text-neutral-100 tabular-nums">0</div>
+                <div class="text-[10px] font-sans text-neutral-400">Na parede</div>
               </div>
               <div class="rounded-xl bg-black/30 border border-white/10 py-2">
-                <div id="countW2" class="text-sm font-bold text-rose-300 tabular-nums">0</div>
-                <div class="text-[10px] font-sans text-neutral-400">E2 ↔ Parede</div>
+                <div id="countCuts" class="text-sm font-bold text-neutral-100 tabular-nums">0</div>
+                <div class="text-[10px] font-sans text-neutral-400">Linhas cortadas</div>
               </div>
             </div>
           </div>
@@ -926,12 +895,12 @@
                   class="font-mono text-[10px] bg-black/45 p-2.5 rounded-xl mt-1 border border-white/10 text-neutral-200"
                 >
                   n̂ = (p₂ − p₁) / ‖p₂ − p₁‖<br />
-                  μ = (m₁·m₂) / (m₁ + m₂) &nbsp;|&nbsp; J = −2·μ·(Δv·n̂)<br />
+                  μ = (m₁·m₂) / (m₁ + m₂) &nbsp;|&nbsp; J = −(1+e)·μ·(Δv·n̂)<br />
                   v₁′ = v₁ − (J/m₁)·n̂ &nbsp;|&nbsp; v₂′ = v₂ + (J/m₂)·n̂
                 </p>
                 <p class="text-[10px] text-neutral-400 mt-1">
-                  A componente tangencial (v<sub>t</sub>) permanece idêntica; apenas a normal
-                  (v<sub>n</sub>) troca momento.
+                  O atrito age na tangente e tenta parar o deslizamento, até o limite μ·J. É ele que
+                  altera v<sub>t</sub> e põe as esferas para girar.
                 </p>
               </div>
               <div>
@@ -939,7 +908,21 @@
                 <p
                   class="font-mono text-[10px] bg-black/45 p-2.5 rounded-xl mt-1 border border-white/10 text-neutral-200"
                 >
-                  n̂ = p / ‖p‖ &nbsp;&nbsp;|&nbsp;&nbsp; v′ = v − 2·(v·n̂)·n̂
+                  n̂ = p / ‖p‖ &nbsp;&nbsp;|&nbsp;&nbsp; v′ = v − (1+e)·(v·n̂)·n̂ + atrito em t̂
+                </p>
+              </div>
+              <div>
+                <span class="font-semibold text-neutral-100">4. Área de Toque (Hertz):</span>
+                <p
+                  class="font-mono text-[10px] bg-black/45 p-2.5 rounded-xl mt-1 border border-white/10 text-neutral-200"
+                >
+                  entre esferas: 1/R* = 1/r₁ + 1/r₂<br />
+                  na parede: 1/R* = 1/r − 1/R<br />
+                  δ = (15·m*·vₙ² / 16·E*·√R*)^⅖ &nbsp;|&nbsp; a = √(R*·δ)
+                </p>
+                <p class="text-[10px] text-neutral-400 mt-1">
+                  A parede acompanha a curva da esfera, então o toque nela é mais largo. Um raspão
+                  tem pouca v<sub>n</sub> e deixa um toque menor.
                 </p>
               </div>
             </div>
@@ -986,12 +969,28 @@
                   <div id="pocNormal" class="text-amber-200 tabular-nums mt-0.5">(0.00, 0.00)</div>
                 </div>
                 <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
-                  <div class="text-[10px] font-sans text-neutral-400">Impulso |J|</div>
+                  <div class="text-[10px] font-sans text-neutral-400">Impulso normal</div>
                   <div id="pocImpulse" class="text-emerald-300 tabular-nums mt-0.5">0.000 N·s</div>
                 </div>
                 <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
                   <div class="text-[10px] font-sans text-neutral-400">Ângulo c/ Normal</div>
                   <div id="pocAngle" class="text-neutral-100 tabular-nums mt-0.5">0.0°</div>
+                </div>
+                <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                  <div class="text-[10px] font-sans text-neutral-400">Área de toque</div>
+                  <div id="pocArea" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+                <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                  <div class="text-[10px] font-sans text-neutral-400">Largura do toque</div>
+                  <div id="pocWidth" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+                <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                  <div class="text-[10px] font-sans text-neutral-400">Compressão</div>
+                  <div id="pocCompression" class="text-neutral-100 tabular-nums mt-0.5"></div>
+                </div>
+                <div class="rounded-xl bg-black/35 p-2.5 border border-white/10">
+                  <div class="text-[10px] font-sans text-neutral-400">Duração do toque</div>
+                  <div id="pocDuration" class="text-neutral-100 tabular-nums mt-0.5"></div>
                 </div>
               </div>
 
@@ -1060,7 +1059,9 @@
             <div class="flex items-center justify-between gap-3">
               <div>
                 <div class="text-xs font-medium text-neutral-100">Vetores de Velocidade (v)</div>
-                <div class="text-[10px] text-neutral-400">Direção, módulo e alça de arraste</div>
+                <div class="text-[10px] text-neutral-400">
+                  Sempre à mostra (parado, já aparecem)
+                </div>
               </div>
               <label class="toggle-switch">
                 <input id="chkVectors" aria-label="Vetores de velocidade" type="checkbox" checked />
@@ -1092,10 +1093,8 @@
 
             <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
               <div>
-                <div class="text-xs font-medium text-neutral-100">Marcas Suaves de Toque</div>
-                <div class="text-[10px] text-neutral-400">
-                  Orbes desfocados sem borda (somem após 3 s)
-                </div>
+                <div class="text-xs font-medium text-neutral-100">Marcas de Toque</div>
+                <div class="text-[10px] text-neutral-400">Mostram a largura real de cada toque</div>
               </div>
               <label class="toggle-switch amber">
                 <input
@@ -1112,7 +1111,7 @@
               <div class="flex items-center justify-between gap-3">
                 <div>
                   <div class="text-xs font-medium text-neutral-100">Trajetória (Rastro)</div>
-                  <div class="text-[10px] text-neutral-400">Fita luminosa entre impactos</div>
+                  <div class="text-[10px] text-neutral-400">Caminho recente de cada esfera</div>
                 </div>
                 <label class="toggle-switch">
                   <input id="chkTrails" aria-label="Trajetória" type="checkbox" checked />
@@ -1187,7 +1186,7 @@
               />
             </div>
             <p class="text-[10px] text-neutral-400 leading-relaxed">
-              Síntese em tempo real modulada pela massa e pelo impulso de cada colisão.
+              Síntese em tempo real a partir da força, do tamanho e da duração de cada toque.
             </p>
           </div>
 
@@ -1211,7 +1210,7 @@
             </div>
             <div class="flex items-center justify-between gap-3 border-t border-white/5 pt-2.5">
               <div>
-                <div class="text-xs font-medium text-neutral-200">Apenas colisões E1 ↔ E2</div>
+                <div class="text-xs font-medium text-neutral-200">Apenas entre esferas</div>
                 <div class="text-[10px] text-neutral-400">
                   Ignora a parede ao pausar automaticamente
                 </div>

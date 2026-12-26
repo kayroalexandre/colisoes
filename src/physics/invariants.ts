@@ -1,17 +1,21 @@
-import type { BodyPair } from './types';
+import { inertia } from './collisions';
+import type { Body } from './types';
 
-/** Energia cinética total (J) */
-export function kineticEnergy(bodies: BodyPair): number {
-  return bodies.reduce((sum, b) => sum + 0.5 * b.m * (b.vx * b.vx + b.vy * b.vy), 0);
+/** Energia cinética total (J), somando translação e rotação */
+export function kineticEnergy(bodies: Body[]): number {
+  return bodies.reduce(
+    (sum, b) => sum + 0.5 * b.m * (b.vx * b.vx + b.vy * b.vy) + 0.5 * inertia(b) * b.spin * b.spin,
+    0,
+  );
 }
 
-/** Momento angular em relação ao centro do círculo (kg·m²/s) */
-export function angularMomentum(bodies: BodyPair): number {
-  return bodies.reduce((sum, b) => sum + b.m * (b.x * b.vy - b.y * b.vx), 0);
+/** Momento angular em relação ao centro do círculo (kg·m²/s), somando órbita e rotação */
+export function angularMomentum(bodies: Body[]): number {
+  return bodies.reduce((sum, b) => sum + b.m * (b.x * b.vy - b.y * b.vx) + inertia(b) * b.spin, 0);
 }
 
 /** Momento linear total (kg·m/s) */
-export function linearMomentum(bodies: BodyPair): { px: number; py: number } {
+export function linearMomentum(bodies: Body[]): { px: number; py: number } {
   return {
     px: bodies.reduce((sum, b) => sum + b.m * b.vx, 0),
     py: bodies.reduce((sum, b) => sum + b.m * b.vy, 0),

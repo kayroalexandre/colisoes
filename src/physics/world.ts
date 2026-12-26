@@ -1,21 +1,17 @@
-import { findNextEvent } from './ccd';
+import { findNextCollision, timeToCut, type CollisionEvent } from './ccd';
 import { resolveSpheres, resolveWall } from './collisions';
 import { angularMomentum, kineticEnergy } from './invariants';
-import type {
-  BodyIndex,
-  BodyPair,
-  CollisionEvent,
-  CollisionKind,
-  Contact,
-  Point,
-  Scene,
-} from './types';
+import type { Body, Contact, Line, Material, Point, Scene, WorldEvent } from './types';
 
 const EPS_TIME = 1e-12;
-const MAX_EVENTS_PER_STEP = 512;
+const MAX_EVENTS_PER_STEP = 2048;
 /** Folga mínima (m) mantida ao reposicionar esferas manualmente. */
 const PLACEMENT_MARGIN = 1e-4;
 const DRAG_MARGIN = 0.01;
+
+export const LINES_PER_TOUCH = 3;
+/** Distância angular, na parede, entre as linhas ganhas no mesmo toque. */
+const LINE_SPREAD = (7 * Math.PI) / 180;
 
 export const LIMITS = {
   arenaRadius: { min: 3, max: 8 },
@@ -27,65 +23,103 @@ export const LIMITS = {
   dragSpeed: 12,
 } as const;
 
-function cloneBodies(bodies: BodyPair): BodyPair {
-  return [{ ...bodies[0] }, { ...bodies[1] }];
+/** Retorne `'stop'` para congelar o tempo exatamente neste evento. */
+export type WorldListener = (event: WorldEvent) => 'stop' | void;
+
+/** Primeira linha a ser cortada num intervalo. */
+interface CutEvent {
+  t: number;
+  line: Line;
+  by: Body;
 }
 
-/** Retorne `'stop'` para congelar o tempo exatamente neste contato. */
-export type ContactListener = (contact: Contact) => 'stop' | void;
-
 /**
- * Sistema isolado: duas esferas num círculo rígido, sem gravidade nem atrito.
+ * Esferas num círculo rígido, sem gravidade. O movimento segue apenas as leis da
+ * mecânica: as linhas são detectadas, mas nunca empurram nem desviam ninguém.
  * Não conhece DOM, canvas ou áudio, o que permite testá-lo sozinho.
  */
-export class World {
-  arenaRadius: number;
-  bodies: BodyPair;
+export class World implements Scene {
+  arenaRadius = 0;
+  /** Esferas em jogo. As eliminadas saem da lista. */
+  bodies: Body[] = [];
+  material: Material = { restitution: 1, friction: 0 };
+  linesRule = false;
+  lines: Line[] = [];
   time = 0;
-  counts: Record<CollisionKind, number> = { ss: 0, w1: 0, w2: 0 };
-  referenceEnergy = 0;
-  referenceAngularMomentum = 0;
+  counts = { spheres: 0, wall: 0, cuts: 0 };
+
+  /** Energia e L_z de partida, mais tudo que saiu do sistema desde então. */
+  private energyBudget = 0;
+  private angularBudget = 0;
+  /** Energia dissipada pelo atrito e pela restituição (J) */
+  dissipated = 0;
   private lastContactId = 0;
+  private lastLineId = 0;
 
   constructor(scene: Scene) {
-    this.arenaRadius = scene.arenaRadius;
-    this.bodies = cloneBodies(scene.bodies);
-    this.enforceConstraints();
+    this.load(scene);
   }
 
-  /** Recomeça a contagem de tempo e eventos a partir de uma nova cena. */
+  /** Recomeça tempo, linhas e contagens a partir de uma nova cena. */
   load(scene: Scene): void {
     this.arenaRadius = scene.arenaRadius;
-    this.bodies = cloneBodies(scene.bodies);
+    this.bodies = scene.bodies.map((b) => ({ ...b }));
+    this.material = { ...scene.material };
+    this.linesRule = scene.linesRule;
+    this.lines = [];
     this.time = 0;
-    this.counts = { ss: 0, w1: 0, w2: 0 };
+    this.counts = { spheres: 0, wall: 0, cuts: 0 };
     this.lastContactId = 0;
-    this.enforceConstraints();
+    this.lastLineId = 0;
+    this.separate();
+    this.resetBaseline();
   }
 
-  /** Fotografa os invariantes. Chame sempre que o usuário alterar o sistema. */
+  /** Refaz as referências. Chame sempre que o usuário alterar o sistema. */
   resetBaseline(): void {
-    this.referenceEnergy = kineticEnergy(this.bodies);
-    this.referenceAngularMomentum = angularMomentum(this.bodies);
+    this.energyBudget = kineticEnergy(this.bodies);
+    this.angularBudget = angularMomentum(this.bodies);
+    this.dissipated = 0;
   }
 
-  nextEvent(): CollisionEvent | null {
-    return findNextEvent(this.bodies, this.arenaRadius);
+  /** Energia que o sistema deveria ter agora, descontado o que foi dissipado. */
+  get expectedEnergy(): number {
+    return this.energyBudget - this.dissipated;
   }
 
-  /** Avança `dt` segundos resolvendo, em ordem, todos os contatos do intervalo. */
-  step(dt: number, onContact: ContactListener): void {
+  /** Momento angular esperado, já contando o torque de atrito da parede. */
+  get expectedAngularMomentum(): number {
+    return this.angularBudget;
+  }
+
+  find(id: number): Body | undefined {
+    return this.bodies.find((b) => b.id === id);
+  }
+
+  lineCount(id: number): number {
+    return this.lines.reduce((sum, line) => sum + (line.owner === id ? 1 : 0), 0);
+  }
+
+  nextCollision(): CollisionEvent | null {
+    return findNextCollision(this.bodies, this.arenaRadius);
+  }
+
+  /** Avança `dt` segundos resolvendo, em ordem, todos os eventos do intervalo. */
+  step(dt: number, listener: WorldListener): void {
     let remaining = dt;
     for (let i = 0; i < MAX_EVENTS_PER_STEP && remaining > EPS_TIME; i++) {
-      const next = this.nextEvent();
-      if (!next || next.t > remaining) {
-        this.advance(remaining);
-        return;
-      }
-      this.advance(next.t);
-      remaining -= next.t;
-      const contact = this.resolve(next.kind);
-      if (contact && onContact(contact) === 'stop') return;
+      const collision = this.nextCollision();
+      const horizon = Math.min(collision?.t ?? Infinity, remaining);
+      const cut = this.nextCut(horizon);
+      const t = cut?.t ?? horizon;
+      this.advance(t);
+      remaining -= t;
+
+      if (cut) {
+        if (this.applyCut(cut, listener) === 'stop') return;
+      } else if (collision && collision.t <= horizon) {
+        if (this.resolve(collision, listener) === 'stop') return;
+      } else return;
     }
     // Contatos demais no intervalo (esfera deslizando rente à parede): conclui o
     // tempo restante e devolve as esferas para dentro, sem travar a simulação.
@@ -95,134 +129,200 @@ export class World {
     }
   }
 
-  /** Salta exatamente até o contato informado por `nextEvent`. */
-  jumpTo(event: CollisionEvent): Contact | null {
-    this.advance(event.t);
-    return this.resolve(event.kind);
+  setMaterial(patch: Partial<Material>): void {
+    Object.assign(this.material, patch);
   }
 
   setArenaRadius(value: number): number {
-    const min = Math.max(this.bodies[0].r + this.bodies[1].r + 0.4, 2.5);
+    // Garante folga para todas as esferas circularem (e poderem se cruzar).
+    const largest = Math.max(...this.bodies.map((b) => b.r));
+    const min = Math.max(largest * (this.bodies.length > 2 ? 3 : 2.5), LIMITS.arenaRadius.min);
     this.arenaRadius = Math.max(value, min);
-    this.enforceConstraints();
+    // As pontas presas acompanham a parede.
+    for (const line of this.lines) {
+      const k = this.arenaRadius / Math.hypot(line.x, line.y);
+      line.x *= k;
+      line.y *= k;
+    }
+    this.separate();
+    this.resetBaseline();
     return this.arenaRadius;
   }
 
-  setRadius(index: BodyIndex, value: number): number {
-    const other = this.bodies[index === 0 ? 1 : 0];
-    const max = Math.max(LIMITS.radius.min, this.arenaRadius * 0.9 - other.r);
-    this.bodies[index].r = Math.min(value, max);
-    this.enforceConstraints();
-    return this.bodies[index].r;
+  setRadius(id: number, value: number): void {
+    this.edit(id, (body) => {
+      body.r = value;
+      this.separate();
+    });
   }
 
-  setMass(index: BodyIndex, value: number): void {
-    this.bodies[index].m = value;
-    this.resetBaseline();
+  setMass(id: number, value: number): void {
+    this.edit(id, (body) => (body.m = value));
   }
 
-  setVelocity(index: BodyIndex, vx: number, vy: number): void {
+  setVelocity(id: number, vx: number, vy: number): void {
     const max = LIMITS.velocityComponent;
-    this.bodies[index].vx = Math.max(-max, Math.min(max, vx));
-    this.bodies[index].vy = Math.max(-max, Math.min(max, vy));
-    this.resetBaseline();
+    this.edit(id, (body) => {
+      body.vx = Math.max(-max, Math.min(max, vx));
+      body.vy = Math.max(-max, Math.min(max, vy));
+    });
   }
 
   /** Aponta a velocidade limitando o módulo e preservando a direção. */
-  aim(index: BodyIndex, vx: number, vy: number): void {
+  aim(id: number, vx: number, vy: number): void {
     const speed = Math.hypot(vx, vy);
     const k = speed > LIMITS.dragSpeed ? LIMITS.dragSpeed / speed : 1;
-    this.setVelocity(index, vx * k, vy * k);
+    this.setVelocity(id, vx * k, vy * k);
   }
 
-  /** Move a esfera até o ponto válido mais próximo. Retorna `false` se não couber. */
-  place(index: BodyIndex, target: Point): boolean {
-    const body = this.bodies[index];
-    const other = this.bodies[index === 0 ? 1 : 0];
-    const limit = this.arenaRadius - body.r - DRAG_MARGIN;
-    const reach = body.r + other.r + DRAG_MARGIN;
-
-    let { x, y } = target;
-    const clampToArena = () => {
-      const d = Math.hypot(x, y);
-      if (d > limit) {
-        x *= limit / d;
-        y *= limit / d;
+  /** Move a esfera até o ponto válido mais próximo. Se não couber, fica onde está. */
+  place(id: number, target: Point): void {
+    this.edit(id, (body) => {
+      const others = this.bodies.filter((b) => b !== body);
+      const limit = this.arenaRadius - body.r - DRAG_MARGIN;
+      let { x, y } = target;
+      for (let i = 0; i < 24; i++) {
+        const d = Math.hypot(x, y);
+        if (d > limit) {
+          x *= limit / d;
+          y *= limit / d;
+        }
+        const hit = others.find(
+          (o) => Math.hypot(x - o.x, y - o.y) < body.r + o.r + DRAG_MARGIN - 1e-6,
+        );
+        if (!hit) {
+          body.x = x;
+          body.y = y;
+          return;
+        }
+        const reach = body.r + hit.r + DRAG_MARGIN;
+        const gap = Math.hypot(x - hit.x, y - hit.y);
+        const ux = gap > 1e-9 ? (x - hit.x) / gap : 1;
+        const uy = gap > 1e-9 ? (y - hit.y) / gap : 0;
+        x = hit.x + ux * reach;
+        y = hit.y + uy * reach;
       }
-    };
+    });
+  }
 
-    clampToArena();
-    const dx = x - other.x;
-    const dy = y - other.y;
-    const d = Math.hypot(dx, dy);
-    if (d < reach) {
-      x = other.x + (d > 1e-9 ? dx / d : 1) * reach;
-      y = other.y + (d > 1e-9 ? dy / d : 0) * reach;
-      clampToArena();
-      if (Math.hypot(x - other.x, y - other.y) < reach - 1e-6) return false;
-    }
-
-    body.x = x;
-    body.y = y;
+  private edit(id: number, change: (body: Body) => void): void {
+    const body = this.find(id);
+    if (!body) return;
+    change(body);
     this.resetBaseline();
-    return true;
   }
 
   private advance(dt: number): void {
     for (const b of this.bodies) {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
+      b.angle += b.spin * dt;
     }
     this.time += dt;
   }
 
-  private resolve(kind: CollisionKind): Contact | null {
-    const raw =
-      kind === 'ss'
-        ? resolveSpheres(this.bodies)
-        : kind === 'w1'
-          ? resolveWall(this.bodies[0], 0, this.arenaRadius)
-          : resolveWall(this.bodies[1], 1, this.arenaRadius);
-    if (!raw) return null;
-    this.counts[kind]++;
-    return { ...raw, id: ++this.lastContactId, time: this.time };
-  }
-
-  /** Aplica a separação e refaz a referência, pois mudar posições altera L_z. */
-  private enforceConstraints(): void {
-    this.separate();
-    this.resetBaseline();
-  }
-
-  /** Afasta as esferas entre si e da parede até as duas restrições valerem juntas. */
-  private separate(): void {
-    const [b1, b2] = this.bodies;
-    for (let i = 0; i < 64; i++) {
-      let moved = false;
-
-      let dx = b2.x - b1.x;
-      let dy = b2.y - b1.y;
-      let dist = Math.hypot(dx, dy);
-      const reach = b1.r + b2.r;
-      if (dist < reach) {
-        const push = (reach - dist) * 0.5 + PLACEMENT_MARGIN;
-        if (dist < 1e-9) [dx, dy, dist] = [1, 0, 1];
-        b1.x -= (dx / dist) * push;
-        b1.y -= (dy / dist) * push;
-        b2.x += (dx / dist) * push;
-        b2.y += (dy / dist) * push;
-        moved = true;
+  private nextCut(horizon: number): CutEvent | null {
+    let next: CutEvent | null = null;
+    let limit = horizon;
+    for (const line of this.lines) {
+      const owner = this.find(line.owner);
+      if (!owner) continue;
+      for (const by of this.bodies) {
+        if (by === owner) continue;
+        const t = timeToCut(by, line, owner, limit);
+        if (t < limit || (t === limit && !next)) {
+          next = { t, line, by };
+          limit = t;
+        }
       }
+    }
+    return next;
+  }
 
+  private applyCut({ line, by }: CutEvent, listener: WorldListener): 'stop' | void {
+    const owner = this.find(line.owner);
+    if (!owner) return;
+    this.lines = this.lines.filter((l) => l !== line);
+    this.counts.cuts++;
+
+    const lx = owner.x - line.x;
+    const ly = owner.y - line.y;
+    const s = ((by.x - line.x) * lx + (by.y - line.y) * ly) / (lx * lx + ly * ly);
+    const k = Math.max(0, Math.min(1, s));
+    const cut = listener({
+      type: 'cut',
+      line,
+      by: by.id,
+      at: { x: line.x + lx * k, y: line.y + ly * k },
+      ownerCenter: { x: owner.x, y: owner.y },
+    });
+    if (this.lineCount(owner.id) > 0) return cut;
+
+    this.bodies = this.bodies.filter((b) => b !== owner);
+    // A esfera leva sua energia e seu momento embora: a conta recomeça sem ela.
+    this.resetBaseline();
+    return listener({ type: 'eliminated', body: owner }) ?? cut;
+  }
+
+  private resolve({ a, b }: CollisionEvent, listener: WorldListener): 'stop' | void {
+    const energyBefore = kineticEnergy(this.bodies);
+    const angularBefore = angularMomentum(this.bodies);
+    const raw = b
+      ? resolveSpheres(a, b, this.material)
+      : resolveWall(a, this.arenaRadius, this.material);
+    if (!raw) return;
+
+    this.dissipated += energyBefore - kineticEnergy(this.bodies);
+    // Só o atrito da parede, que é externa ao sistema, pode mudar o momento angular.
+    if (!b) this.angularBudget += angularMomentum(this.bodies) - angularBefore;
+
+    this.counts[raw.kind]++;
+    if (!b && this.linesRule) this.addLines(a, raw);
+    const contact: Contact = { ...raw, id: ++this.lastContactId, time: this.time };
+    return listener({ type: 'contact', contact });
+  }
+
+  private addLines(owner: Body, { nx, ny }: Point & { nx: number; ny: number }): void {
+    const center = Math.atan2(ny, nx);
+    for (let i = 0; i < LINES_PER_TOUCH; i++) {
+      const angle = center + (i - (LINES_PER_TOUCH - 1) / 2) * LINE_SPREAD;
+      this.lines.push({
+        id: ++this.lastLineId,
+        owner: owner.id,
+        x: Math.cos(angle) * this.arenaRadius,
+        y: Math.sin(angle) * this.arenaRadius,
+      });
+    }
+  }
+
+  /** Afasta as esferas entre si e da parede até todas as restrições valerem juntas. */
+  private separate(): void {
+    for (let i = 0; i < 200; i++) {
+      let moved = false;
+      this.bodies.forEach((a, index) => {
+        for (const b of this.bodies.slice(index + 1)) {
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          let dist = Math.hypot(dx, dy);
+          const reach = a.r + b.r;
+          if (dist >= reach) continue;
+          const push = (reach - dist) * 0.5 + PLACEMENT_MARGIN;
+          if (dist < 1e-9) [dx, dy, dist] = [1, 0, 1];
+          a.x -= (dx / dist) * push;
+          a.y -= (dy / dist) * push;
+          b.x += (dx / dist) * push;
+          b.y += (dy / dist) * push;
+          moved = true;
+        }
+      });
       for (const b of this.bodies) {
         const limit = this.arenaRadius - b.r;
         const d = Math.hypot(b.x, b.y);
-        if (d > limit) {
-          const k = (limit - PLACEMENT_MARGIN) / d;
-          b.x *= k;
-          b.y *= k;
-          moved = true;
-        }
+        if (d <= limit) continue;
+        const k = (limit - PLACEMENT_MARGIN) / d;
+        b.x *= k;
+        b.y *= k;
+        moved = true;
       }
       if (!moved) return;
     }

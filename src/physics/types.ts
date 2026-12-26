@@ -1,38 +1,52 @@
-/** Índice de uma das duas esferas do sistema. */
-export type BodyIndex = 0 | 1;
+export interface Point {
+  x: number;
+  y: number;
+}
 
 export interface Velocity {
   vx: number;
   vy: number;
 }
 
-export interface Point {
-  x: number;
-  y: number;
-}
-
-/** Esfera rígida. Unidades no SI: metros, quilogramas e segundos. */
+/** Esfera maciça. Unidades no SI: metros, quilogramas, segundos e radianos. */
 export interface Body extends Point, Velocity {
+  id: number;
   /** Massa (kg) */
   m: number;
   /** Raio (m) */
   r: number;
+  /** Velocidade angular (rad/s), positiva no sentido anti-horário */
+  spin: number;
+  /** Orientação acumulada (rad), usada apenas para desenhar a rotação */
+  angle: number;
 }
 
-export type BodyPair = [Body, Body];
-
-/** `ss`: esfera com esfera. `w1` e `w2`: esfera 1 ou 2 com a parede. */
-export type CollisionKind = 'ss' | 'w1' | 'w2';
-
-export interface CollisionEvent {
-  kind: CollisionKind;
-  /** Tempo até o contato (s) */
-  t: number;
+export interface Material {
+  /** Coeficiente de restituição: 1 devolve toda a energia normal */
+  restitution: number;
+  /** Coeficiente de atrito de Coulomb no contato */
+  friction: number;
 }
+
+export interface Scene {
+  arenaRadius: number;
+  bodies: Body[];
+  material: Material;
+  /** Ativa a regra das linhas: ganhar na parede, perder no corte e sumir sem nenhuma */
+  linesRule: boolean;
+}
+
+/** Linha presa à parede em (`x`, `y`) e, na outra ponta, ao centro da esfera dona. */
+export interface Line extends Point {
+  id: number;
+  owner: number;
+}
+
+export type CollisionKind = 'spheres' | 'wall';
 
 /** Estado de uma esfera decomposto na base local (n̂, t̂) do contato. */
 export interface ContactBody {
-  index: BodyIndex;
+  id: number;
   center: Point;
   before: Velocity;
   after: Velocity;
@@ -40,6 +54,18 @@ export interface ContactBody {
   vnAfter: number;
   vtBefore: number;
   vtAfter: number;
+  spinBefore: number;
+  spinAfter: number;
+}
+
+/** Tamanho real do toque, que depende das curvaturas, das massas e da força. */
+export interface ContactPatch {
+  /** Raio da área circular de toque (m) */
+  radius: number;
+  /** Quanto as superfícies se comprimem (m) */
+  compression: number;
+  /** Quanto tempo ficam encostadas (s) */
+  duration: number;
 }
 
 /** Registro completo de um ponto de contato (POC). */
@@ -54,14 +80,18 @@ export interface Contact extends Point {
   /** Tangente unitária */
   tx: number;
   ty: number;
-  /** Módulo do impulso (N·s) */
+  /** Impulso na direção normal (N·s) */
   impulse: number;
+  /** Impulso de atrito, na direção tangente (N·s) */
+  frictionImpulse: number;
+  /** 0° é uma batida de frente; perto de 90° é um raspão */
   angleDeg: number;
+  patch: ContactPatch;
   /** Uma esfera em contatos com a parede, duas em contatos entre esferas. */
-  bodies: [ContactBody] | [ContactBody, ContactBody];
+  bodies: ContactBody[];
 }
 
-export interface Scene {
-  arenaRadius: number;
-  bodies: BodyPair;
-}
+export type WorldEvent =
+  | { type: 'contact'; contact: Contact }
+  | { type: 'cut'; line: Line; by: number; at: Point; ownerCenter: Point }
+  | { type: 'eliminated'; body: Body };

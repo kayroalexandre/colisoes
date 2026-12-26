@@ -200,17 +200,11 @@
       0 1px 4px rgba(0, 0, 0, 0.6),
       0 0 0 2px rgba(255, 255, 255, 0.22);
   }
-  input[type='range'].accent-cyan-thumb::-webkit-slider-thumb {
-    background: #38bdf8;
+  input[type='range'].accent-body-thumb::-webkit-slider-thumb {
+    background: rgb(var(--body));
     box-shadow:
       0 1px 4px rgba(0, 0, 0, 0.55),
-      0 0 0 2px rgba(56, 189, 248, 0.26);
-  }
-  input[type='range'].accent-rose-thumb::-webkit-slider-thumb {
-    background: #fb7185;
-    box-shadow:
-      0 1px 4px rgba(0, 0, 0, 0.55),
-      0 0 0 2px rgba(251, 113, 133, 0.26);
+      0 0 0 2px rgba(var(--body), 0.26);
   }
   input[type='range']::-webkit-slider-thumb:hover {
     transform: scale(1.15);
@@ -223,11 +217,8 @@
     border: 2px solid #0f0f0f;
     cursor: pointer;
   }
-  input[type='range'].accent-cyan-thumb::-moz-range-thumb {
-    background: #38bdf8;
-  }
-  input[type='range'].accent-rose-thumb::-moz-range-thumb {
-    background: #fb7185;
+  input[type='range'].accent-body-thumb::-moz-range-thumb {
+    background: rgb(var(--body));
   }
 
   /* Alça de slider maior em telas sensíveis ao toque */
@@ -361,6 +352,40 @@
   }
   #btnToggleSound[aria-pressed='false'] {
     color: var(--color-neutral-500);
+  }
+
+  /* Cartões e placar usam a cor da esfera em --body */
+  .body-dot {
+    @apply block size-3.5 shrink-0 rounded-full;
+    background: radial-gradient(
+      circle at 35% 30%,
+      rgb(255 255 255 / 0.85),
+      rgb(var(--body)) 45%,
+      rgba(var(--body), 0.55)
+    );
+  }
+  .body-card {
+    @apply overflow-hidden rounded-2xl border border-white/10 bg-[#171717]/90;
+  }
+  .body-card.body-out {
+    opacity: 0.45;
+  }
+  .body-card.body-out .body-fields {
+    display: none;
+  }
+  .body-number {
+    @apply w-full rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5 font-mono text-base text-neutral-100 focus:border-white/40 focus:outline-none sm:text-xs;
+  }
+  .score-chip {
+    @apply flex h-9 min-w-13 items-center justify-center gap-1.5 rounded-full border bg-neutral-950/70 px-3 text-sm font-semibold text-white tabular-nums transition-opacity duration-300;
+    border-color: rgba(var(--body), 0.4);
+  }
+  .score-chip i {
+    @apply size-2 rounded-full;
+    background: rgb(var(--body));
+  }
+  .score-chip.score-out {
+    opacity: 0.35;
   }
 
   /* Aviso de erro fatal */

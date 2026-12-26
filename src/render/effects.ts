@@ -1,151 +1,160 @@
-import type { CollisionKind, Contact } from '../physics/types';
-import { BODY_RGB, CONTACT_RGB, type RenderContext } from './context';
+import type { Body, Contact, Line, Point, WorldEvent } from '../physics/types';
+import type { RenderContext } from './context';
+import { bodyColor } from './palette';
 
-/** Ciclo de vida das marcas de toque (s) */
-const ORB_FADE_IN = 0.1;
-const ORB_HOLD = 3;
-const ORB_FADE_OUT = 2.5;
-const ORB_LIFE = ORB_HOLD + ORB_FADE_OUT;
-const MAX_ORBS = 80;
-const FLASH_MS = 180;
+export const SEVER_MS = 420;
+const MARK_MS = 1400;
+const SQUASH_MS = 150;
+const FAREWELL_MS = 700;
 
-interface Orb {
-  kind: CollisionKind;
-  x: number;
-  y: number;
-  color: string;
+interface Severed {
+  owner: number;
+  anchor: Point;
+  at: Point;
+  ownerCenter: Point;
   bornAt: number;
-  radiusScale: number;
 }
 
-interface Spark {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
-  size: number;
-  color: string;
+interface Mark {
+  contact: Contact;
+  bornAt: number;
 }
 
-/** Efeitos decorativos dos impactos. Não interferem na física. */
+interface Farewell {
+  body: Body;
+  bornAt: number;
+}
+
+/** Achatamento da esfera na direção do toque. `amount` é uma fração do raio. */
+export interface Squash {
+  nx: number;
+  ny: number;
+  amount: number;
+}
+
+/** Efeitos decorativos. Apenas mostram o que a física calculou, sem interferir nela. */
 export class Effects {
-  orbs: Orb[] = [];
-  sparks: Spark[] = [];
-  flashedAt: [number, number] = [-Infinity, -Infinity];
+  marks: Mark[] = [];
+  severed: Severed[] = [];
+  farewells: Farewell[] = [];
+  lineBornAt = new Map<number, number>();
+  private squashes = new Map<number, Squash & { bornAt: number }>();
 
-  spawn(contact: Contact, now: number): void {
-    const isSpheres = contact.kind === 'ss';
-    const color = isSpheres ? CONTACT_RGB : BODY_RGB[contact.kind === 'w1' ? 0 : 1];
-    for (const { index } of contact.bodies) this.flashedAt[index] = now;
-
-    this.orbs.push({
-      kind: contact.kind,
-      x: contact.x,
-      y: contact.y,
-      color,
-      bornAt: now,
-      radiusScale: Math.min(1.22, 0.86 + contact.impulse / 30),
-    });
-    if (this.orbs.length > MAX_ORBS) this.orbs.shift();
-
-    const speedScale = isSpheres
-      ? Math.min(1.05, 0.48 + contact.impulse / 24)
-      : Math.min(0.95, 0.42 + contact.impulse / 24);
-    for (let i = 0; i < (isSpheres ? 3 : 2); i++) {
-      const spread = (Math.random() - 0.5) * 0.54;
-      const side = Math.random() > 0.5 ? 1 : -1;
-      const speed = (0.3 + Math.random() * 0.65) * speedScale;
-      this.sparks.push({
-        x: contact.x,
-        y: contact.y,
-        vx: (contact.tx * side + contact.nx * spread) * speed,
-        vy: (contact.ty * side + contact.ny * spread) * speed,
-        life: 0,
-        maxLife: 0.16 + Math.random() * 0.14,
-        size: 0.65 + Math.random() * 0.75,
-        color: `rgb(${color})`,
+  add(event: WorldEvent, now: number): void {
+    if (event.type === 'contact') {
+      const { contact } = event;
+      this.marks.push({ contact, bornAt: now });
+      contact.bodies.forEach(({ id }, i) => {
+        // Na segunda esfera, o ponto de toque fica no sentido oposto ao da normal.
+        const side = i === 0 ? 1 : -1;
+        this.squashes.set(id, {
+          nx: contact.nx * side,
+          ny: contact.ny * side,
+          // A compressão real, ampliada para ser visível.
+          amount: Math.min(0.2, contact.patch.compression * 5),
+          bornAt: now,
+        });
       });
+    } else if (event.type === 'cut') {
+      const { line, at, ownerCenter } = event;
+      this.severed.push({
+        owner: line.owner,
+        anchor: { x: line.x, y: line.y },
+        at,
+        ownerCenter,
+        bornAt: now,
+      });
+    } else {
+      this.farewells.push({ body: { ...event.body }, bornAt: now });
     }
   }
 
-  /** Envelhece os efeitos. Retorna `true` enquanto houver algo a animar. */
-  update(dt: number, now: number): boolean {
-    const hadEffects = this.orbs.length > 0 || this.sparks.length > 0;
-    this.orbs = this.orbs.filter((orb) => (now - orb.bornAt) / 1000 < ORB_LIFE);
-    for (const sp of this.sparks) {
-      sp.life += dt;
-      sp.x += sp.vx * dt;
-      sp.y += sp.vy * dt;
-      sp.vx *= 0.94;
-      sp.vy *= 0.94;
+  /** Descarta o que já terminou. Retorna `true` enquanto houver algo a animar. */
+  update(now: number, lines: Line[]): boolean {
+    const wasActive =
+      this.marks.length + this.severed.length + this.farewells.length + this.squashes.size > 0;
+    this.marks = this.marks.filter((m) => now - m.bornAt < MARK_MS);
+    this.severed = this.severed.filter((s) => now - s.bornAt < SEVER_MS);
+    this.farewells = this.farewells.filter((f) => now - f.bornAt < FAREWELL_MS);
+    for (const [id, s] of this.squashes) {
+      if (now - s.bornAt >= SQUASH_MS) this.squashes.delete(id);
     }
-    this.sparks = this.sparks.filter((sp) => sp.life < sp.maxLife);
-    return hadEffects || now - Math.max(...this.flashedAt) < FLASH_MS + 50;
+    this.lineBornAt = new Map(lines.map((l) => [l.id, this.lineBornAt.get(l.id) ?? now]));
+    return wasActive;
+  }
+
+  squashOf(id: number, now: number): Squash | null {
+    const squash = this.squashes.get(id);
+    if (!squash) return null;
+    const t = Math.min(1, (now - squash.bornAt) / SQUASH_MS);
+    return { ...squash, amount: squash.amount * (1 - t) ** 2 };
   }
 
   clear(): void {
-    this.orbs = [];
-    this.sparks = [];
+    this.marks = [];
+    this.severed = [];
+    this.farewells = [];
+    this.lineBornAt.clear();
+    this.squashes.clear();
   }
 }
 
-/** Marcas de toque desfocadas: ficam 3 s e somem em 2,5 s, cada uma no seu tempo. */
-export function drawOrbs({ ctx, camera, settings, effects, now }: RenderContext): void {
+/**
+ * Marca de toque com a largura real da área de contato: na parede, um arco que segue a
+ * curva do círculo; entre esferas, um traço sobre a tangente comum. Raspões deixam marcas
+ * curtas e batidas de frente, longas.
+ */
+export function drawMarks({ ctx, camera, settings, effects, world, now }: RenderContext): void {
   if (!settings.showTouchMarks) return;
-
   ctx.save();
-  for (const orb of effects.orbs) {
-    const age = (now - orb.bornAt) / 1000;
+  ctx.lineCap = 'round';
+  for (const { contact, bornAt } of effects.marks) {
+    const fade = (1 - (now - bornAt) / MARK_MS) ** 2;
+    const first = contact.bodies[0];
+    const isWall = contact.kind === 'wall';
+    const color = isWall && first ? bodyColor(first.id).base : '255, 255, 255';
+    const a = contact.patch.radius;
 
-    // Ciclo de opacidade independente de cada toque
-    let lifeAlpha = 1;
-    if (age < ORB_FADE_IN) {
-      lifeAlpha = Math.max(0, age / ORB_FADE_IN);
-    } else if (age > ORB_HOLD) {
-      const fadeT = Math.min(1, (age - ORB_HOLD) / ORB_FADE_OUT);
-      lifeAlpha = Math.pow(1 - fadeT, 1.85);
-    }
-
-    if (lifeAlpha <= 0.004) continue;
-
-    // Leve pulso orgânico nos primeiros 0.25 s, totalmente sem contorno
-    const touchPulse = age < 0.25 ? Math.pow(1 - age / 0.25, 2) : 0;
-    const p = camera.toScreen(orb.x, orb.y);
-    const isSS = orb.kind === 'ss';
-    const baseRadius = isSS
-      ? Math.max(10, Math.min(17, camera.scale * 0.28 * orb.radiusScale))
-      : Math.max(8.5, Math.min(13.5, camera.scale * 0.22 * orb.radiusScale));
-    const outerR = baseRadius + touchPulse * 2.2;
-    const peakAlpha = ((isSS ? 0.3 : 0.25) + touchPulse * 0.14) * lifeAlpha;
-
-    // Gradiente radial gaussiano de múltiplos stops (efeito blur real e suave)
-    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, outerR);
-    grad.addColorStop(0.0, `rgba(${orb.color}, ${peakAlpha.toFixed(4)})`);
-    grad.addColorStop(0.2, `rgba(${orb.color}, ${(peakAlpha * 0.64).toFixed(4)})`);
-    grad.addColorStop(0.45, `rgba(${orb.color}, ${(peakAlpha * 0.26).toFixed(4)})`);
-    grad.addColorStop(0.74, `rgba(${orb.color}, ${(peakAlpha * 0.07).toFixed(4)})`);
-    grad.addColorStop(1.0, `rgba(${orb.color}, 0)`);
-
-    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, outerR, 0, Math.PI * 2);
-    ctx.fill();
+    if (isWall) {
+      const { x, y } = camera.center;
+      const angle = -Math.atan2(contact.ny, contact.nx);
+      const half = a / world.arenaRadius;
+      ctx.arc(x, y, world.arenaRadius * camera.scale + 1, angle - half, angle + half);
+    } else {
+      const p = camera.toScreen(contact.x - contact.tx * a, contact.y - contact.ty * a);
+      const q = camera.toScreen(contact.x + contact.tx * a, contact.y + contact.ty * a);
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+    }
+    ctx.strokeStyle = `rgba(${color}, ${(fade * 0.22).toFixed(3)})`;
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${color}, ${(fade * (isWall ? 1 : 0.7)).toFixed(3)})`;
+    ctx.lineWidth = isWall ? 3 : 1.6;
+    ctx.stroke();
   }
   ctx.restore();
 }
 
-export function drawSparks({ ctx, camera, effects }: RenderContext): void {
+/** A esfera eliminada se dissolve num anel que se expande. */
+export function drawFarewells({ ctx, camera, effects, now }: RenderContext): void {
   ctx.save();
-  for (const sp of effects.sparks) {
-    const p = camera.toScreen(sp.x, sp.y);
-    const ratio = 1 - sp.life / sp.maxLife;
-    ctx.globalAlpha = ratio * 0.22;
-    ctx.fillStyle = sp.color;
+  for (const { body, bornAt } of effects.farewells) {
+    const t = Math.min(1, (now - bornAt) / FAREWELL_MS);
+    const eased = 1 - (1 - t) ** 3;
+    const { base } = bodyColor(body.id);
+    const p = camera.toScreen(body.x, body.y);
+    const r = body.r * camera.scale;
+    ctx.fillStyle = `rgba(${base}, ${(0.5 * (1 - t) ** 3).toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, Math.max(0.45, sp.size * ratio), 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, r * (1 - eased * 0.5), 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = `rgba(${base}, ${(0.8 * (1 - t)).toFixed(3)})`;
+    ctx.lineWidth = 2 * (1 - t) + 0.4;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * (1 + eased * 1.8), 0, Math.PI * 2);
+    ctx.stroke();
   }
   ctx.restore();
 }

@@ -14,24 +14,28 @@ describe('configurações salvas', () => {
 
   it('aproveita o que é válido e descarta o resto', () => {
     const parsed = parseSettings({
-      showGrid: false,
+      showGrid: true,
       showTrails: 'sim',
       volume: 9,
       timeScale: NaN,
       preset: 'toString',
       invasor: 1,
     });
-    expect(parsed).toEqual({ ...DEFAULT_SETTINGS, showGrid: false, volume: 1 });
+    expect(parsed).toEqual({ ...DEFAULT_SETTINGS, showGrid: true, volume: 1 });
   });
 });
 
 describe('cenário aleatório', () => {
   it('mantém massas e raios, sem sobrepor as esferas', () => {
     for (let i = 0; i < 200; i++) {
-      const scene = randomScene(PRESETS.heavyLight);
-      const [a, b] = scene.bodies;
-      expect([a.m, a.r, b.m, b.r]).toEqual([10, 0.525, 1, 0.21]);
-      expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(a.r + b.r);
+      const scene = randomScene(PRESETS.survival.create());
+      scene.bodies.forEach((a, k) => {
+        expect([a.m, a.r]).toEqual([1, 0.36]);
+        expect(Math.hypot(a.vx, a.vy)).toBeCloseTo(3.5, 10);
+        for (const b of scene.bodies.slice(k + 1)) {
+          expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(a.r + b.r);
+        }
+      });
     }
   });
 });
@@ -44,9 +48,13 @@ describe('textos', () => {
   });
 
   it('descreve as duas esferas no relatório do POC', () => {
-    const world = new World(PRESETS.oblique);
-    const text = contactToText(world.jumpTo(world.nextEvent()!)!);
-    expect(text).toContain('POC #1 (Esfera 1 ↔ Esfera 2)');
+    const world = new World(PRESETS.oblique.create());
+    let text = '';
+    world.step(2, (event) => {
+      if (event.type === 'contact') text ||= contactToText(event.contact);
+    });
+    expect(text).toContain('POC #1 (E1 ↔ E2)');
+    expect(text).toContain('Área de toque');
     expect(text).toContain('E1: vn');
     expect(text).toContain('E2: vn');
   });
