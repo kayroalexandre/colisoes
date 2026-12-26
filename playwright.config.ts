@@ -15,7 +15,7 @@ export default defineConfig({
     { name: 'celular', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: `npm run preview -- --port ${PORT} --strictPort`,
+    command: `npx vite build && npm run preview -- --port ${PORT} --strictPort`,
     port: PORT,
     reuseExistingServer: !process.env.CI,
   },

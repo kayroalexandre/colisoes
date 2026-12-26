@@ -37,6 +37,8 @@ export default defineConfig({
         // A interface é só em português: outros alfabetos não precisam ir para o aparelho.
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,vietnamese,greek-ext}-*.woff2'],
         cleanupOutdatedCaches: true,
+        // Atende a página já na primeira visita, sem esperar que ela seja recarregada.
+        clientsClaim: true,
       },
     }),
   ],

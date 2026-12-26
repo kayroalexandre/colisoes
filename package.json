@@ -22,8 +22,7 @@
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^6.0.0",
-    "@fontsource-variable/jetbrains-mono": "^6.0.0"
+    "@fontsource-variable/inter": "^6.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

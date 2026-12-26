@@ -11,6 +11,7 @@ export function mountScoreboard(sim: Simulator): void {
   const rebuild = () => {
     card.classList.add('hidden');
     board.classList.toggle('hidden', !sim.world.linesRule);
+    board.classList.toggle('flex', sim.world.linesRule);
     chips.clear();
     for (const { id } of sim.initialScene.bodies) {
       const { name, base } = bodyColor(id);

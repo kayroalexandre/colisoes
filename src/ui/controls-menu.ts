@@ -8,12 +8,9 @@ export class ControlsMenu {
   open = false;
   private readonly fab = byId('btnControlsFab');
   private readonly stack = byId('controlsMenuStack');
-  private readonly speedToggle = byId('btnSpeedToggle');
-  private readonly speedPopover = byId('speedPopover');
 
   constructor(private readonly sim: Simulator) {
     this.fab.addEventListener('click', () => this.setOpen(!this.open));
-    this.speedToggle.addEventListener('click', () => this.setSpeedOpen(!this.speedOpen));
 
     onClick('btnPlayPause', () => sim.toggleRunning());
     onClick('btnNextPOC', () => sim.jumpToNextContact());
@@ -45,15 +42,6 @@ export class ControlsMenu {
     this.renderSettings();
   }
 
-  get speedOpen(): boolean {
-    return !this.speedPopover.classList.contains('hidden');
-  }
-
-  setSpeedOpen(open: boolean): void {
-    this.speedPopover.classList.toggle('hidden', !open);
-    this.speedToggle.setAttribute('aria-expanded', String(open));
-  }
-
   setOpen(open: boolean): void {
     const hadFocusInside = this.stack.contains(document.activeElement);
     this.open = open;
@@ -63,7 +51,6 @@ export class ControlsMenu {
     this.fab.setAttribute('aria-expanded', String(open));
     this.fab.setAttribute('aria-label', open ? 'Fechar controles' : 'Abrir controles');
     this.fab.classList.toggle('fab-open', open);
-    if (!open) this.setSpeedOpen(false);
     if (!open && hadFocusInside) this.fab.focus();
   }
 
@@ -76,16 +63,14 @@ export class ControlsMenu {
 
   private renderSettings(): void {
     const { timeScale, soundEnabled } = this.sim.settings;
-    const label = formatTimeScale(timeScale);
     byId('sliderTimeScale', HTMLInputElement).value = String(timeScale);
-    setText('timeScaleVal', label);
-    setText('timeScalePopoverVal', label);
+    setText('timeScaleVal', formatTimeScale(timeScale));
     this.quickButtons.forEach((btn) => {
       const match = Math.abs(Number(btn.dataset.timescale) - timeScale) < 0.03;
       btn.setAttribute('aria-pressed', String(match));
     });
 
-    setText('soundLabel', soundEnabled ? 'Som' : 'Mudo');
+    setText('soundLabel', soundEnabled ? 'Som ligado' : 'Som desligado');
     byId('btnToggleSound').setAttribute('aria-pressed', String(soundEnabled));
     byId('soundOnIcon', SVGElement).classList.toggle('hidden', !soundEnabled);
     byId('soundOffIcon', SVGElement).classList.toggle('hidden', soundEnabled);

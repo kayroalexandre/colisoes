@@ -16,6 +16,7 @@ import { Layout } from './ui/layout';
 import { mountPocPanel } from './ui/poc-panel';
 import { mountPointer } from './ui/pointer';
 import { mountPresetsPanel } from './ui/presets-panel';
+import { mountGlass } from './ui/glass';
 import { mountScoreboard } from './ui/scoreboard';
 import { mountShortcuts } from './ui/shortcuts';
 import { mountTelemetryPanel } from './ui/telemetry-panel';
@@ -35,6 +36,7 @@ function start(): void {
   mountTelemetryPanel(sim);
   mountPocPanel(sim);
   mountScoreboard(sim);
+  mountGlass();
   mountConfigPanel(sim);
   mountPointer(canvas, sim);
   mountShortcuts(sim, menu, layout);

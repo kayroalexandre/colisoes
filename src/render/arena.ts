@@ -1,5 +1,5 @@
 import type { Camera } from './camera';
-import { FONT_MONO, get2d, type RenderContext } from './context';
+import { FONT_SANS, get2d, type RenderContext } from './context';
 
 /** Arena pré-desenhada fora da tela: só é refeita quando muda escala, raio ou grade. */
 const cache = { canvas: document.createElement('canvas'), key: '', half: 0 };
@@ -80,7 +80,7 @@ function drawGrid(g: CanvasRenderingContext2D, scale: number, arenaRadius: numbe
   g.lineTo(0, r);
   g.stroke();
 
-  g.font = `500 9px ${FONT_MONO}`;
+  g.font = `500 9px ${FONT_SANS}`;
   g.fillStyle = 'rgba(255, 255, 255, 0.34)';
   g.textAlign = 'center';
   g.textBaseline = 'top';

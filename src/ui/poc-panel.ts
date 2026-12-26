@@ -11,7 +11,7 @@ function breakdownHtml(body: ContactBody): string {
   const row = (label: string, before: number, after: number, unit: string) =>
     `<div class="text-neutral-300">${label}: ${before.toFixed(2)} → <span class="text-white">${after.toFixed(2)}</span> ${unit}</div>`;
   return `
-    <div class="font-semibold font-sans not-first:pt-1.5 not-first:border-t border-white/10" style="color: rgb(${bodyColor(body.id).base})">Esfera ${body.id + 1}, antes → depois:</div>
+    <div class="font-semibold not-first:pt-1.5" style="color: rgb(${bodyColor(body.id).base})">Esfera ${body.id + 1}, antes → depois:</div>
     ${row('v<sub>n</sub>', body.vnBefore, body.vnAfter, 'm/s')}
     ${row('v<sub>t</sub>', body.vtBefore, body.vtAfter, 'm/s')}
     ${row('giro', body.spinBefore, body.spinAfter, 'rad/s')}`;

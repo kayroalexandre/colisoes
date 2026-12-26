@@ -8,7 +8,6 @@ import type { Effects } from './effects';
 export const VECTOR_SCALE = 0.42;
 
 export const FONT_SANS = '"Inter Variable", sans-serif';
-export const FONT_MONO = '"JetBrains Mono Variable", monospace';
 
 /** Parte da cena sob o ponteiro: a esfera ou a ponta do vetor velocidade. */
 export interface Handle {

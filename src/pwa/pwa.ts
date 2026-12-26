@@ -59,7 +59,9 @@ function mountOfflineStatus(): void {
     setText('offlineStatus', 'Offline indisponível aqui (requer HTTPS)');
     return;
   }
-  void navigator.serviceWorker.ready.then(ready);
+  // Só está pronto quando o service worker passa a atender esta página.
+  if (navigator.serviceWorker.controller) ready();
+  else navigator.serviceWorker.addEventListener('controllerchange', ready, { once: true });
 
   const update = registerSW({
     onOfflineReady: () => showToast('Pronto para uso offline'),

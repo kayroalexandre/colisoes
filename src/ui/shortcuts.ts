@@ -26,8 +26,7 @@ export function mountShortcuts(sim: Simulator, menu: ControlsMenu, layout: Layou
     } else if (evt.code === 'ArrowRight') {
       sim.stepOnce();
     } else if (evt.code === 'Escape') {
-      if (menu.speedOpen) menu.setSpeedOpen(false);
-      else if (menu.open) menu.setOpen(false);
+      if (menu.open) menu.setOpen(false);
       else if (layout.drawerOpen) layout.setDrawerOpen(false);
     } else if (!evt.repeat) {
       const key = evt.key.toLowerCase();

@@ -1,7 +1,7 @@
 import type { RenderContext } from './context';
 import { bodyColor } from './palette';
 
-const BANDS = 10;
+const BANDS = 32;
 
 /** Rastro que afina e some, desenhado em faixas de opacidade crescente. */
 export function drawTrails({ ctx, camera, settings, trails, world }: RenderContext): void {
@@ -22,7 +22,7 @@ export function drawTrails({ ctx, camera, settings, trails, world }: RenderConte
         ctx.lineTo(p.x, p.y);
       }
       ctx.strokeStyle = `rgba(${bodyColor(body.id).base}, ${(ratio * ratio * 0.3).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, body.r * camera.scale * 0.55 * ratio);
+      ctx.lineWidth = Math.max(1, body.r * camera.scale * 0.34 * ratio);
       ctx.stroke();
     }
   }

@@ -83,7 +83,6 @@ export class Layout {
 
     const shift = reserve > 0 ? `${reserve + 8}px` : '';
     this.topBar.style.paddingRight = shift;
-    byId('controlsFabWrap').style.right = shift;
     this.toggle.classList.toggle('lg:hidden', reserve > 0);
     const center = reserve > 0 ? `calc(50% - ${reserve * 0.5}px)` : '50%';
     byId('pocLiveChip').style.left = center;

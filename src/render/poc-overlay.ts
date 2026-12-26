@@ -1,6 +1,6 @@
 import type { Point } from '../physics/types';
 import { drawArrow } from './arrow';
-import { FONT_MONO, VECTOR_SCALE, type RenderContext } from './context';
+import { FONT_SANS, VECTOR_SCALE, type RenderContext } from './context';
 import { bodyColor } from './palette';
 
 /** Prévia pontilhada do trajeto até a próxima colisão, enquanto o usuário arrasta. */
@@ -67,7 +67,7 @@ export function drawPocOverlay(rc: RenderContext): void {
   ctx.save();
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
-  ctx.font = `600 10px ${FONT_MONO}`;
+  ctx.font = `600 10px ${FONT_SANS}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   axis(poc.nx, poc.ny, poc.kind === 'wall' ? 0.6 : 1.2, 0.75, 'n̂');

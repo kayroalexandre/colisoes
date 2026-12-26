@@ -11,7 +11,7 @@ import { setText } from './dom';
 export function mountTelemetryPanel(sim: Simulator): void {
   const render = () => {
     const { world } = sim;
-    setText('timeBadge', `t = ${world.time.toFixed(3)} s`);
+    setText('timeBadge', `${world.time.toFixed(3)} s`);
 
     const energy = kineticEnergy(world.bodies);
     const energyError = relativeErrorPct(energy, world.expectedEnergy);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const time = async (page: Page) =>
-  Number((await page.locator('#timeBadge').innerText()).replace(/[^\d.]/g, ''));
+  Number((await page.locator('#timeBadge').textContent())!.replace(/[^\d.]/g, ''));
 
 async function openTab(page: Page, tab: string): Promise<void> {
   if (await page.locator('#inspectorDrawer.drawer-closed').count()) {
@@ -34,7 +34,7 @@ test('abre e continua funcionando sem internet', async ({ page, context }) => {
   await expect(page.locator('#offlineStatus')).toHaveText('Pronto para uso offline');
 
   const failed: string[] = [];
-  page.on('requestfailed', (r) => failed.push(r.url()));
+  page.on('requestfailed', (r) => failed.push(`${r.failure()?.errorText} ${r.url()}`));
   await context.setOffline(true);
   await page.reload();
   await expect.poll(() => time(page)).toBeGreaterThan(0.1);
@@ -76,11 +76,10 @@ test('controla tudo pelo menu flutuante', async ({ page }) => {
   await page.locator('#btnControlsFab').click();
   await page.locator('#btnPlayPause').click();
   await expect(page.locator('#playPauseLabel')).toHaveText('Continuar');
-  await page.locator('#btnSpeedToggle').click();
   await page.getByRole('button', { name: '0.25×', exact: true }).first().click();
   await expect(page.locator('#timeScaleVal')).toHaveText('0.25×');
   await page.locator('#btnToggleSound').click();
-  await expect(page.locator('#soundLabel')).toHaveText('Mudo');
+  await expect(page.locator('#soundLabel')).toHaveText('Som desligado');
   await page.locator('#btnReset').click();
   expect(await time(page)).toBe(0);
 });

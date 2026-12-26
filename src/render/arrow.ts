@@ -1,5 +1,5 @@
 import type { Point } from '../physics/types';
-import type { RenderContext } from './context';
+import { FONT_SANS, type RenderContext } from './context';
 
 export interface ArrowStyle {
   color: string;
@@ -109,7 +109,7 @@ export function drawArrow(
   }
 
   if (label) {
-    ctx.font = '600 10px "JetBrains Mono Variable", monospace';
+    ctx.font = `600 11px ${FONT_SANS}`;
     const tw = ctx.measureText(label).width;
     const bw = tw + 11;
     const bh = 18;
@@ -119,7 +119,7 @@ export function drawArrow(
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(lx - bw * 0.5, ly - bh * 0.5, bw, bh, 6);
+    ctx.roundRect(lx - bw * 0.5, ly - bh * 0.5, bw, bh, bh * 0.5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = color;
