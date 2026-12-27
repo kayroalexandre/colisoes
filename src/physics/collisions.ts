@@ -51,11 +51,12 @@ function describe(before: Body, after: Body, nx: number, ny: number): ContactBod
   };
 }
 
-/** Contato com a parede circular. A normal aponta do centro para fora. */
+/** Contato com a parede circular, parada ou avançando. A normal aponta do centro para fora. */
 export function resolveWall(
   body: Body,
   arenaRadius: number,
   { restitution, friction }: Material,
+  wallSpeed = 0,
 ): RawContact | null {
   const dist = Math.hypot(body.x, body.y);
   if (dist < 1e-14) return null;
@@ -72,7 +73,8 @@ export function resolveWall(
   }
 
   const before = { ...body };
-  const vn = body.vx * nx + body.vy * ny;
+  // Rapidez de aproximação: a da esfera mais a da parede vindo ao encontro dela.
+  const vn = body.vx * nx + body.vy * ny + wallSpeed;
   const vt = body.vx * tx + body.vy * ty;
   if (vn <= 0) return null;
 

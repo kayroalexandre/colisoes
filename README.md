@@ -1,11 +1,16 @@
-# Simulador de Colisões Elásticas
+# Colisões
 
 Seis esferas colidem dentro de um círculo. Cada toque na parede prende **6 linhas** na esfera; se
 outra esfera encosta numa linha, ela é cortada. Quem perde todas as linhas some, e a última vence.
 
-O movimento segue só a mecânica, sem roteiro nem ajuda: tamanhos, posições e velocidades são sorteados, e o resto é
-consequência. Cada contato é calculado no instante exato, com atrito, rotação e a área real de toque
-(teoria de Hertz), e pode ser inspecionado. Há também cinco experimentos clássicos com 2 esferas.
+**Como se joga:** escolha uma esfera e segure o dedo (ou o mouse, ou as setas) na arena para
+atraí-la. A atração é fraca, como uma gravidade: curva, freia ou apressa aos poucos, e a inércia
+continua mandando. O anel branco mostra o fôlego, que volta com o tempo e com linhas cortadas. As
+linhas ficam protegidas nos primeiros 5 s, e aos 30 s a parede começa a fechar.
+
+As outras cinco são pilotadas por uma **inteligência artificial própria**, pela mesma regra de
+atração. Cada contato é calculado no instante exato, com atrito, rotação e a área real de toque
+(teoria de Hertz). Há também cinco experimentos clássicos com 2 esferas.
 
 É um **PWA** (Progressive Web App): abre no navegador, pode ser instalado no celular ou no computador
 e funciona sem internet depois da primeira visita.
@@ -42,9 +47,23 @@ Quando sai uma versão nova, o app avisa e só atualiza quando você confirma.
 | `npm test`         | Testes de física e lógica                                   |
 | `npm run test:e2e` | Testes no navegador, desktop e celular (rode o build antes) |
 | `npm run format`   | Formata o código                                            |
+| `npm run train`    | Treina a IA do zero e grava os pesos (alguns minutos)       |
 | `npm run icons`    | Recria os ícones a partir de `public/icon.svg`              |
 
 Na primeira vez, os testes de navegador precisam de `npx playwright install chromium`.
+
+## A inteligência artificial
+
+Uma rede neural pequena (14 entradas, camadas de 24 e 12 neurônios, 1 saída) estima a chance de cada
+esfera vencer, olhando linhas, posição, velocidade e ameaças. Ela tem dois usos:
+
+- **Placar:** a porcentagem de cada esfera durante a partida.
+- **Pilotos:** cada rival imagina puxar para alguns lados, simula cada futuro na física do jogo e
+  fica com o que a rede prefere. O nível muda quantos lados avalia, quão longe enxerga e quanto erra.
+
+O treino (`scripts/train.ts`) não usa dados externos nem bibliotecas: a rede joga contra si mesma e
+aprende com quem venceu. O resultado fica em `src/ai/weights.json` e roda no aparelho, sem internet.
+Se mudar as regras ou a física do jogo, treine de novo.
 
 ## Organização
 
@@ -52,6 +71,8 @@ Na primeira vez, os testes de navegador precisam de `npx playwright install chro
 index.html        Estrutura da tela
 src/
   physics/        Física pura: não conhece tela nem som
+  ai/             Rede neural, pesos treinados e pilotos
+  game/           Regras da disputa, atração e histórico
   scenarios/      Cenários prontos e aleatórios
   render/         Desenho no canvas, uma camada por arquivo
   audio/          Som sintetizado com a Web Audio nativa

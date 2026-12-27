@@ -10,6 +10,8 @@ export function drawLines({ ctx, camera, world, effects, now }: RenderContext): 
   ctx.save();
   ctx.lineCap = 'round';
 
+  // Na largada protegida as linhas aparecem tracejadas: ainda não podem ser cortadas.
+  if (world.shielded) ctx.setLineDash([5, 5]);
   for (const line of world.lines) {
     const owner = world.find(line.owner);
     if (!owner) continue;
@@ -42,6 +44,8 @@ export function drawLines({ ctx, camera, world, effects, now }: RenderContext): 
     ctx.arc(from.x, from.y, 2, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  ctx.setLineDash([]);
 
   // Cada metade da linha cortada recolhe para a própria ponta.
   for (const cut of effects.severed) {

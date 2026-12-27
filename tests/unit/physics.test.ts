@@ -244,6 +244,21 @@ describe('regra das linhas', () => {
     expect(world.bodies[0]).toMatchObject({ x: 1, vx: 0, vy: -5 });
   });
 
+  it('na largada protegida nada é cortado, e o fim da proteção é exato', () => {
+    const bodies = [body({ id: 0, x: 4, vx: 2 }), body({ id: 1, x: 2.5, y: 4, vy: -1.5 })];
+    const cutTimes = (shieldUntil: number) => {
+      const world = new World(scene(bodies, { linesRule: true, shieldUntil }));
+      const times: number[] = [];
+      world.step(8, (e) => {
+        if (e.type === 'cut') times.push(world.time);
+      });
+      return times;
+    };
+    expect(cutTimes(0).some((t) => t < 3)).toBe(true);
+    expect(cutTimes(3).length).toBeGreaterThan(0);
+    expect(Math.min(...cutTimes(3))).toBeGreaterThanOrEqual(3 - 1e-9);
+  });
+
   it('rolar rente à parede é um toque só e não trava a simulação', () => {
     const world = new World(
       scene([body({ x: 4.4, vx: 0.4, vy: 3 })], {
@@ -283,5 +298,52 @@ describe('regra das linhas', () => {
     expect(endless).toBeLessThan(40);
     // Esperado: cerca de 32 cada. O limite fica a uns 4 desvios padrão.
     for (const count of wins) expect(count).toBeGreaterThan(10);
+  });
+});
+
+describe('parede que avança', () => {
+  const closing = { after: 1, speed: 0.2, minRadius: 3 };
+
+  it('acerta o instante do encontro, mesmo com a esfera parada', () => {
+    expect(timeToWall(body({ vx: 2 }), 5, 0.5)).toBeCloseTo(4.5 / 2.5, 12);
+    expect(timeToWall(body({ x: 1 }), 5, 0.5)).toBeCloseTo(7, 12);
+  });
+
+  it('transfere trabalho às esferas, com a conta de energia fechada e sem fuga', () => {
+    const world = new World({
+      ...PRESETS.oblique.create(),
+      closing,
+      material: { restitution: 0.95, friction: 0.2 },
+    });
+    for (let i = 0; i < 1800; i++) {
+      world.step(1 / 60, ignore);
+      for (const b of world.bodies) {
+        expect(Math.hypot(b.x, b.y)).toBeLessThanOrEqual(world.arenaRadius - b.r + 1e-9);
+      }
+    }
+    expect(world.arenaRadius).toBe(3);
+    expect(kineticEnergy(world.bodies)).toBeCloseTo(world.expectedEnergy, 8);
+    expect(angularMomentum(world.bodies)).toBeCloseTo(world.expectedAngularMomentum, 8);
+    expect(world.dissipated).toBeGreaterThan(0);
+  });
+
+  it('com batida elástica, uma parede avançando acelera a esfera em 2u', () => {
+    const world = new World(scene([body({ vx: 2 })], { closing: { ...closing, after: 0 } }));
+    firstContact(world);
+    expect(world.bodies[0]!.vx).toBeCloseTo(-2.4, 12);
+  });
+
+  it('a cópia para prever o futuro não altera o presente', () => {
+    const world = new World(PRESETS.survival.create());
+    world.step(5, ignore);
+    const before = JSON.stringify([world.bodies, world.lines, world.time]);
+    const copy = world.fork();
+    copy.push(copy.bodies[0]!.id, 2, 0);
+    copy.step(3, ignore);
+    expect(JSON.stringify([world.bodies, world.lines, world.time])).toBe(before);
+    const twin = world.fork();
+    twin.step(2, ignore);
+    world.step(2, ignore);
+    expect(twin.bodies).toEqual(world.bodies);
   });
 });

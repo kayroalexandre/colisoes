@@ -49,6 +49,8 @@ export const PRESETS = {
         bodies: withIds(Array.from({ length: PLAYERS }, randomPlayer)),
         material: { restitution: 0.98, friction: 0.15 },
         linesRule: true,
+        shieldUntil: 5,
+        closing: { after: 30, speed: 0.1, minRadius: 2.6 },
       }),
   },
   oblique: experiment(

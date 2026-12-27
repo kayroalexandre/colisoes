@@ -77,6 +77,6 @@ export class ControlsMenu {
   }
 
   private get quickButtons(): NodeListOf<HTMLElement> {
-    return document.querySelectorAll('.ts-quick');
+    return document.querySelectorAll('[data-timescale]');
   }
 }

@@ -1,3 +1,4 @@
+import { SKILLS, type Level } from '../ai/pilot';
 import { DEFAULT_PRESET, isPresetKey, type PresetKey } from '../scenarios/presets';
 
 /** Preferências mantidas entre sessões. */
@@ -16,6 +17,8 @@ export interface Settings {
   volume: number;
   timeScale: number;
   preset: PresetKey;
+  /** Habilidade dos rivais */
+  level: Level;
 }
 
 type KeysOfType<T> = {
@@ -38,6 +41,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   volume: 0.75,
   timeScale: 1,
   preset: DEFAULT_PRESET,
+  level: 'easy',
 };
 
 const RANGES: Record<NumericSetting, readonly [number, number]> = {
@@ -66,6 +70,9 @@ export function parseSettings(raw: unknown): Settings {
     }
   }
   if (isPresetKey(source.preset)) settings.preset = source.preset;
+  if (typeof source.level === 'string' && Object.hasOwn(SKILLS, source.level)) {
+    settings.level = source.level as Level;
+  }
   return settings;
 }
 

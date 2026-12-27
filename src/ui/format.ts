@@ -7,3 +7,8 @@ export function formatTimeScale(scale: number): string {
   const isTenth = Math.abs(scale * 10 - Math.round(scale * 10)) < 1e-6;
   return `${scale.toFixed(isTenth ? 1 : 2)}×`;
 }
+
+/** 0.348 → "35%" */
+export function percent(ratio: number): string {
+  return `${Math.round(ratio * 100)}%`;
+}

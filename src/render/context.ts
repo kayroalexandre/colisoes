@@ -1,4 +1,5 @@
 import type { Settings } from '../app/settings';
+import type { Match } from '../game/match';
 import type { Body, Contact, Point } from '../physics/types';
 import type { World } from '../physics/world';
 import type { Camera } from './camera';
@@ -27,6 +28,7 @@ export interface ViewState {
   winner: Body | null;
   drag: Handle | null;
   hover: Handle | null;
+  match: Match | null;
 }
 
 export interface RenderContext extends ViewState {
@@ -37,8 +39,9 @@ export interface RenderContext extends ViewState {
 }
 
 /** Vetores ficam à mostra com a simulação parada, quando servem de alça para mirar. */
-export function vectorsVisible({ settings, running, winner }: ViewState): boolean {
-  return settings.showVectors || (!running && !winner);
+export function vectorsVisible({ settings, running, winner, world, match }: ViewState): boolean {
+  const choosing = world.linesRule && !match;
+  return settings.showVectors || (!running && !winner && !choosing);
 }
 
 export function get2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {

@@ -1,7 +1,7 @@
 import { findNextCollision, timeToCut, type CollisionEvent } from './ccd';
 import { resolveSpheres, resolveWall } from './collisions';
 import { angularMomentum, kineticEnergy } from './invariants';
-import type { Body, Contact, Line, Material, Point, Scene, WorldEvent } from './types';
+import type { Body, Closing, Contact, Line, Material, Point, Scene, WorldEvent } from './types';
 
 const EPS_TIME = 1e-12;
 const MAX_EVENTS_PER_STEP = 2048;
@@ -43,10 +43,14 @@ interface CutEvent {
  */
 export class World implements Scene {
   arenaRadius = 0;
+  /** Raio com a arena toda aberta, antes de a parede avançar */
+  openRadius = 0;
   /** Esferas em jogo. As eliminadas saem da lista. */
   bodies: Body[] = [];
   material: Material = { restitution: 1, friction: 0 };
   linesRule = false;
+  closing: Closing | undefined;
+  shieldUntil = 0;
   lines: Line[] = [];
   time = 0;
   counts = { spheres: 0, wall: 0, cuts: 0 };
@@ -58,6 +62,7 @@ export class World implements Scene {
   dissipated = 0;
   private lastContactId = 0;
   private lastLineId = 0;
+  private closingStarted = false;
   /** Último toque de cada esfera na parede, para saber se ela chegou a se afastar */
   private lastWallTouch = new Map<number, Point>();
 
@@ -67,16 +72,19 @@ export class World implements Scene {
 
   /** Recomeça tempo, linhas e contagens a partir de uma nova cena. */
   load(scene: Scene): void {
-    this.arenaRadius = scene.arenaRadius;
+    this.arenaRadius = this.openRadius = scene.arenaRadius;
     this.bodies = scene.bodies.map((b) => ({ ...b }));
     this.material = { ...scene.material };
     this.linesRule = scene.linesRule;
+    this.closing = scene.closing;
+    this.shieldUntil = scene.shieldUntil ?? 0;
     this.lines = [];
     this.time = 0;
     this.counts = { spheres: 0, wall: 0, cuts: 0 };
     this.lastContactId = 0;
     this.lastLineId = 0;
     this.lastWallTouch.clear();
+    this.closingStarted = false;
     this.separate();
     this.resetBaseline();
   }
@@ -106,16 +114,58 @@ export class World implements Scene {
     return this.lines.reduce((sum, line) => sum + (line.owner === id ? 1 : 0), 0);
   }
 
+  /** Rapidez com que a parede avança agora (m/s) */
+  get wallSpeed(): number {
+    const { closing } = this;
+    if (!closing || !this.closingStarted || this.arenaRadius <= closing.minRadius) return 0;
+    return closing.speed;
+  }
+
+  /** As linhas ainda estão protegidas da largada? */
+  get shielded(): boolean {
+    return this.time < this.shieldUntil - EPS_TIME;
+  }
+
   nextCollision(): CollisionEvent | null {
-    return findNextCollision(this.bodies, this.arenaRadius);
+    return findNextCollision(this.bodies, this.arenaRadius, this.wallSpeed);
+  }
+
+  /** Cópia independente, para olhar o futuro sem mexer no presente. */
+  fork(): World {
+    const copy = new World({ ...this, bodies: [] });
+    copy.bodies = this.bodies.map((b) => ({ ...b }));
+    copy.lines = this.lines.map((l) => ({ ...l }));
+    copy.openRadius = this.openRadius;
+    copy.time = this.time;
+    copy.closingStarted = this.closingStarted;
+    copy.lastLineId = this.lastLineId;
+    copy.lastWallTouch = new Map(this.lastWallTouch);
+    return copy;
+  }
+
+  /** Empurrão: muda a velocidade da esfera e soma essa energia à conta. */
+  push(id: number, dvx: number, dvy: number): void {
+    const body = this.find(id);
+    if (!body) return;
+    const energy = kineticEnergy(this.bodies);
+    const angular = angularMomentum(this.bodies);
+    body.vx += dvx;
+    body.vy += dvy;
+    this.energyBudget += kineticEnergy(this.bodies) - energy;
+    this.angularBudget += angularMomentum(this.bodies) - angular;
   }
 
   /** Avança `dt` segundos resolvendo, em ordem, todos os eventos do intervalo. */
   step(dt: number, listener: WorldListener): void {
     let remaining = dt;
     for (let i = 0; i < MAX_EVENTS_PER_STEP && remaining > EPS_TIME; i++) {
+      const phase = this.timeToPhaseChange();
+      if (phase <= EPS_TIME) {
+        if (this.changePhase(listener) === 'stop') return;
+        continue;
+      }
       const collision = this.nextCollision();
-      const horizon = Math.min(collision?.t ?? Infinity, remaining);
+      const horizon = Math.min(collision?.t ?? Infinity, remaining, phase);
       const cut = this.nextCut(horizon);
       const t = cut?.t ?? horizon;
       this.advance(t);
@@ -125,7 +175,7 @@ export class World implements Scene {
         if (this.applyCut(cut, listener) === 'stop') return;
       } else if (collision && collision.t <= horizon) {
         if (this.resolve(collision, listener) === 'stop') return;
-      } else return;
+      } else if (t < phase) return;
     }
     // Contatos demais no intervalo (esfera deslizando rente à parede): conclui o
     // tempo restante e devolve as esferas para dentro, sem travar a simulação.
@@ -143,7 +193,7 @@ export class World implements Scene {
     // Garante folga para todas as esferas circularem (e poderem se cruzar).
     const largest = Math.max(...this.bodies.map((b) => b.r));
     const min = Math.max(largest * (this.bodies.length > 2 ? 3 : 2.5), LIMITS.arenaRadius.min);
-    this.arenaRadius = Math.max(value, min);
+    this.arenaRadius = this.openRadius = Math.max(value, min);
     // As pontas presas acompanham a parede.
     for (const line of this.lines) {
       const k = this.arenaRadius / Math.hypot(line.x, line.y);
@@ -218,7 +268,41 @@ export class World implements Scene {
     this.resetBaseline();
   }
 
+  /** Tempo até a próxima troca de fase: fim da proteção, parede começando ou parando. */
+  private timeToPhaseChange(): number {
+    const shield = this.shielded ? this.shieldUntil - this.time : Infinity;
+    return Math.min(shield, this.timeToClosingChange());
+  }
+
+  private timeToClosingChange(): number {
+    const { closing } = this;
+    if (!closing || this.arenaRadius <= closing.minRadius) return Infinity;
+    if (!this.closingStarted) return Math.max(0, closing.after - this.time);
+    return (this.arenaRadius - closing.minRadius) / closing.speed;
+  }
+
+  private changePhase(listener: WorldListener): 'stop' | void {
+    if (!this.closing) return;
+    if (this.closingStarted) {
+      this.arenaRadius = this.closing.minRadius;
+      return;
+    }
+    this.closingStarted = true;
+    this.time = Math.max(this.time, this.closing.after);
+    return listener({ type: 'closing' });
+  }
+
   private advance(dt: number): void {
+    const { wallSpeed } = this;
+    if (wallSpeed > 0) {
+      const radius = this.arenaRadius - wallSpeed * dt;
+      const k = radius / this.arenaRadius;
+      this.arenaRadius = radius;
+      for (const line of this.lines) {
+        line.x *= k;
+        line.y *= k;
+      }
+    }
     for (const b of this.bodies) {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
@@ -228,14 +312,16 @@ export class World implements Scene {
   }
 
   private nextCut(horizon: number): CutEvent | null {
+    if (this.shielded) return null;
     let next: CutEvent | null = null;
     let limit = horizon;
+    const shrink = this.wallSpeed / this.arenaRadius;
     for (const line of this.lines) {
       const owner = this.find(line.owner);
       if (!owner) continue;
       for (const by of this.bodies) {
         if (by === owner) continue;
-        const t = timeToCut(by, line, owner, limit);
+        const t = timeToCut(by, line, owner, limit, shrink);
         if (t < limit || (t === limit && !next)) {
           next = { t, line, by };
           limit = t;
@@ -271,14 +357,22 @@ export class World implements Scene {
   }
 
   private resolve({ a, b }: CollisionEvent, listener: WorldListener): 'stop' | void {
+    const { wallSpeed } = this;
     const energyBefore = kineticEnergy(this.bodies);
+    const before = { ...a };
     const angularBefore = angularMomentum(this.bodies);
     const raw = b
       ? resolveSpheres(a, b, this.material)
-      : resolveWall(a, this.arenaRadius, this.material);
+      : resolveWall(a, this.arenaRadius, this.material, wallSpeed);
     if (!raw) return;
 
-    this.dissipated += energyBefore - kineticEnergy(this.bodies);
+    // Batendo numa parede que avança, a esfera também recebe trabalho dela, como o ar numa
+    // bomba de bicicleta. A perda é a que um observador andando com a parede mediria.
+    const change = kineticEnergy(this.bodies) - energyBefore;
+    const normalChange = (a.vx - before.vx) * raw.nx + (a.vy - before.vy) * raw.ny;
+    const work = b ? 0 : -a.m * normalChange * wallSpeed;
+    this.dissipated += work - change;
+    this.energyBudget += work;
     // Só o atrito da parede, que é externa ao sistema, pode mudar o momento angular.
     if (!b) this.angularBudget += angularMomentum(this.bodies) - angularBefore;
 

@@ -372,11 +372,54 @@
     @apply h-10 w-full rounded-full bg-black/25 px-4 text-base tabular-nums sm:text-[13px];
   }
   .score-chip {
-    @apply flex h-9 min-w-12 items-center sm:min-w-14 justify-center gap-2 rounded-full text-[17px] font-semibold tabular-nums transition-opacity duration-300;
+    @apply flex h-11 min-w-12 flex-col items-center justify-center rounded-full leading-none font-semibold tabular-nums transition-opacity duration-300 sm:min-w-14;
   }
-  .score-chip i {
-    @apply size-2.5 rounded-full;
-    background: rgb(var(--body));
+  .score-chip b {
+    @apply text-[17px] font-semibold;
+    color: rgb(var(--body));
+  }
+  .score-chip small {
+    @apply mt-1 h-2.5 text-[11px] font-medium text-neutral-300;
+  }
+  .score-chip.score-mine {
+    @apply bg-white/16;
+  }
+  .pick-btn {
+    @apply flex flex-col items-center gap-1.5 rounded-[20px] pt-2.5 pb-2 text-[13px] font-semibold tabular-nums transition duration-150 hover:bg-white/10 active:scale-94;
+  }
+  .pick-btn .body-dot {
+    @apply size-7;
+  }
+
+  /* Avisos: entram com um leve salto e somem sozinhos */
+  #announcer {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.9);
+    text-shadow: 0 1px 8px rgb(0 0 0 / 0.7);
+    transition:
+      opacity 0.35s ease,
+      left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #announcer.announce-in {
+    opacity: 1;
+    transform: translateX(-50%);
+    animation: announce 0.32s cubic-bezier(0.22, 1.4, 0.36, 1);
+  }
+  #announcer.announce-count {
+    @apply top-1/2! text-[96px]! leading-none font-bold;
+    margin-top: -56px;
+    transition: none;
+  }
+  @keyframes announce {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) scale(1.35);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #announcer.announce-in {
+      animation: none;
+    }
   }
   .score-chip.score-out {
     opacity: 0.35;

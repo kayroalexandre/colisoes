@@ -10,13 +10,19 @@ async function openTab(page: Page, tab: string): Promise<void> {
   await page.locator(`[data-tab="${tab}"]`).click();
 }
 
+/** Começa uma partida só com os pilotos. */
+async function watch(page: Page): Promise<void> {
+  await page.locator('#btnWatch').click();
+  await expect.poll(() => time(page)).toBeGreaterThan(0.1);
+}
+
 let errors: string[];
 
 test.beforeEach(async ({ page }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('./');
-  await expect.poll(() => time(page)).toBeGreaterThan(0.1);
+  await watch(page);
 });
 
 test.afterEach(async ({ page }) => {
@@ -37,8 +43,7 @@ test('abre e continua funcionando sem internet', async ({ page, context }) => {
   page.on('requestfailed', (r) => failed.push(`${r.failure()?.errorText} ${r.url()}`));
   await context.setOffline(true);
   await page.reload();
-  await expect.poll(() => time(page)).toBeGreaterThan(0.1);
-  await page.mouse.click(10, 300); // gesto que carrega o módulo de som
+  await watch(page);
   await expect
     .poll(() => page.evaluate(() => document.fonts.check('12px "Inter Variable"', 'Colisões')))
     .toBe(true);
@@ -81,7 +86,7 @@ test('controla tudo pelo menu flutuante', async ({ page }) => {
   await page.locator('#btnToggleSound').click();
   await expect(page.locator('#soundLabel')).toHaveText('Som desligado');
   await page.locator('#btnReset').click();
-  expect(await time(page)).toBe(0);
+  expect(await time(page)).toBeLessThan(0.2);
 });
 
 test('lembra preferências e cenário depois de fechar', async ({ page }) => {
@@ -138,22 +143,58 @@ test('arrastar uma esfera pausa e depois retoma a simulação', async ({ page })
   await expect.poll(() => time(page)).toBeGreaterThan(dragged);
 });
 
-test('joga uma partida até restar uma esfera e começa outra', async ({ page }) => {
-  test.slow();
-  // Sorteio com semente fixa: a mesma partida em toda execução do teste.
+test('escolhe uma esfera e a atrai segurando na arena', async ({ page }) => {
+  await page.reload();
+  await expect(page.locator('.pick-btn')).toHaveCount(6);
+  expect(await time(page)).toBe(0); // espera a escolha
+  await page.locator('[data-level=normal]').click();
+  await expect(page.locator('[data-level=normal]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.pick-btn').nth(2).click();
+  await expect(page.locator('#pickCard')).toBeHidden();
+  await expect(page.locator('.score-mine')).toHaveCount(1);
+  await expect.poll(() => time(page)).toBeGreaterThan(0.05);
+
+  // Com a parede a 2 m ou mais, meio segundo de atração sempre muda a velocidade.
+  const velocity = page.locator('[data-field=speed]').nth(2);
+  const before = await velocity.textContent();
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(velocity).not.toHaveText(before!);
+});
+
+test('o som já está ligado quando a partida começa', async ({ page }) => {
   await page.addInitScript(() => {
-    let seed = 10;
-    Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const Original = window.AudioContext;
+    window.AudioContext = class extends Original {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        (window as unknown as { sound: AudioContext }).sound = this;
+      }
+    };
   });
-  await expect(page.locator('.score-chip')).toHaveCount(6);
+  await page.reload();
+  await page.locator('.pick-btn').first().click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { sound: AudioContext }).sound.state))
+    .toBe('running');
+});
+
+test('joga uma partida até o fim, guarda o resultado e começa outra', async ({ page }) => {
+  test.slow();
   await page.evaluate(() =>
     localStorage.setItem('colisoes:settings:v2', JSON.stringify({ timeScale: 3 })),
   );
   await page.reload();
+  await page.locator('.pick-btn').first().click();
   await expect(page.locator('#resultCard')).toBeVisible({ timeout: 80_000 });
   await expect(page.locator('#resultTitle')).toContainText('venceu');
   await expect(page.locator('.score-out')).toHaveCount(5);
   await page.locator('#btnNewRound').click();
   await expect(page.locator('#resultCard')).toBeHidden();
-  await expect(page.locator('.score-out')).toHaveCount(0);
+  await expect(page.locator('#pickCard')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#pickRecord')).toContainText('em 1 partida');
 });

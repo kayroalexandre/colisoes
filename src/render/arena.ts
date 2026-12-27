@@ -2,25 +2,48 @@ import type { Camera } from './camera';
 import { FONT_SANS, get2d, type RenderContext } from './context';
 
 /** Arena pré-desenhada fora da tela: só é refeita quando muda escala, raio ou grade. */
-const cache = { canvas: document.createElement('canvas'), key: '', half: 0 };
+const cache = { canvas: document.createElement('canvas'), key: '', half: 0, radiusPx: 1 };
+
+/** Enquanto a arena muda de tamanho, a mesma imagem é esticada até este limite */
+const REUSE = 0.88;
 
 /** Força o redesenho da arena, por exemplo quando as fontes terminam de carregar. */
 export function invalidateArenaCache(): void {
   cache.key = '';
 }
 
-export function drawArena({ ctx, camera, world, settings }: RenderContext): void {
+export function drawArena({ ctx, camera, world, settings, now }: RenderContext): void {
   ctx.fillStyle = '#0a0a0b';
   ctx.fillRect(0, 0, camera.width, camera.height);
 
   const { arenaRadius } = world;
-  const key = [arenaRadius, camera.scale, camera.dpr, settings.showGrid].join('|');
-  if (cache.key !== key) {
+  const radiusPx = arenaRadius * camera.scale;
+  const closing = world.wallSpeed > 0;
+  const gridKey = settings.showGrid ? `${arenaRadius}` : '';
+  const key = [camera.dpr, gridKey].join('|');
+  const ratio = radiusPx / cache.radiusPx;
+  const reusable = closing || camera.reframing ? ratio < 1 / REUSE && ratio > REUSE : ratio === 1;
+  if (cache.key !== key || !reusable) {
     cache.key = key;
+    cache.radiusPx = radiusPx;
     renderArena(camera, arenaRadius, settings.showGrid);
   }
   const { x, y } = camera.center;
-  ctx.drawImage(cache.canvas, x - cache.half, y - cache.half, cache.half * 2, cache.half * 2);
+  const half = cache.half * (radiusPx / cache.radiusPx);
+  ctx.drawImage(cache.canvas, x - half, y - half, half * 2, half * 2);
+
+  // Parede avançando: brilho avermelhado que pulsa
+  if (closing) {
+    const pulse = 0.5 + 0.5 * Math.sin(now / 170);
+    ctx.beginPath();
+    ctx.arc(x, y, radiusPx + 2, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 92, 92, ${(0.1 + 0.16 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 120, 112, ${(0.55 + 0.35 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
 }
 
 function renderArena(camera: Camera, arenaRadius: number, showGrid: boolean): void {
