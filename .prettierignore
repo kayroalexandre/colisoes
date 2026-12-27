@@ -3,3 +3,4 @@ docs/poc
 package-lock.json
 playwright-report
 test-results
+src/ai/weights.json

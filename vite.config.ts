@@ -13,14 +13,15 @@ export default defineConfig({
         id: './',
         name: 'Simulador de Colisões Elásticas',
         short_name: 'Colisões',
-        description: 'Colisões elásticas entre duas esferas, com ponto de contato exato.',
+        description:
+          'Seis esferas, física real e uma arena que fecha. Jogue contra uma IA, sem internet.',
         lang: 'pt-BR',
         start_url: './',
         scope: './',
         display: 'standalone',
         background_color: '#0a0a0a',
         theme_color: '#0a0a0a',
-        categories: ['education', 'utilities'],
+        categories: ['games', 'education'],
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

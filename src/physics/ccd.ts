@@ -18,20 +18,19 @@ const EPS_VEL = 1e-12;
 const MIN_SPEED_SQ = 1e-16;
 
 /**
- * Tempo até a esfera tocar a parede circular.
- * ‖p + t·v‖² = (R − r)²  →  a·t² + 2b·t + c = 0
+ * Tempo até a esfera tocar a parede circular, que pode avançar para dentro a `wallSpeed`.
+ * ‖p + t·v‖² = (R − r − u·t)²  →  a·t² + 2b·t + c = 0
  * Para b ≥ 0 usa a forma de Citardauq, livre de cancelamento catastrófico.
  */
-export function timeToWall(body: Body, arenaRadius: number): number {
+export function timeToWall(body: Body, arenaRadius: number, wallSpeed = 0): number {
   const limit = arenaRadius - body.r;
-  const a = body.vx * body.vx + body.vy * body.vy;
-  if (a < MIN_SPEED_SQ) return Infinity;
-
-  const b = body.x * body.vx + body.y * body.vy;
+  const a = body.vx * body.vx + body.vy * body.vy - wallSpeed * wallSpeed;
+  const b = body.x * body.vx + body.y * body.vy + limit * wallSpeed;
   const c = body.x * body.x + body.y * body.y - limit * limit;
 
   // Encostada na parede e saindo: o contato é agora.
   if (c >= -EPS_DIST && b > EPS_VEL) return 0;
+  if (Math.abs(a) < MIN_SPEED_SQ) return b > EPS_VEL ? -c / (2 * b) : Infinity;
 
   const root = Math.sqrt(Math.max(0, b * b - a * c));
   // Encostada e voltando para dentro (b < 0) também cai aqui: a raiz positiva é o
@@ -66,14 +65,18 @@ export function timeToSphere(b1: Body, b2: Body): number {
 }
 
 /** Próxima colisão do sistema, ou `null` se nada vai colidir. */
-export function findNextCollision(bodies: Body[], arenaRadius: number): CollisionEvent | null {
+export function findNextCollision(
+  bodies: Body[],
+  arenaRadius: number,
+  wallSpeed = 0,
+): CollisionEvent | null {
   let next: CollisionEvent | null = null;
   const consider = (t: number, a: Body, b: Body | null) => {
     if (t < (next?.t ?? Infinity)) next = { t, a, b };
   };
   bodies.forEach((a, i) => {
     for (const b of bodies.slice(i + 1)) consider(timeToSphere(a, b), a, b);
-    consider(timeToWall(a, arenaRadius), a, null);
+    consider(timeToWall(a, arenaRadius, wallSpeed), a, null);
   });
   return next;
 }
@@ -89,18 +92,29 @@ const MAX_CUT_ITERATIONS = 5000;
  * 4º grau, usa avanço conservador: anda sempre um tempo em que, na maior velocidade de
  * aproximação possível, o toque ainda não teria como acontecer. Assim nunca pula um corte.
  */
-export function timeToCut(body: Body, line: Line, owner: Body, horizon: number): number {
-  // O ponto s da linha (0 na parede, 1 na dona) se move a s·v, daí o máximo nos extremos.
+export function timeToCut(
+  body: Body,
+  line: Line,
+  owner: Body,
+  horizon: number,
+  anchorShrink = 0,
+): number {
+  // A ponta presa acompanha a parede: anda para o centro, em fração da posição por segundo.
+  const ax = -line.x * anchorShrink;
+  const ay = -line.y * anchorShrink;
+  // Ao longo da linha a velocidade varia da ponta presa à dona, daí o máximo nos extremos.
   const maxSpeed = Math.max(
-    Math.hypot(body.vx, body.vy),
+    Math.hypot(body.vx - ax, body.vy - ay),
     Math.hypot(body.vx - owner.vx, body.vy - owner.vy),
   );
   let t = 0;
   for (let i = 0; i < MAX_CUT_ITERATIONS; i++) {
-    const px = body.x + body.vx * t - line.x;
-    const py = body.y + body.vy * t - line.y;
-    const lx = owner.x + owner.vx * t - line.x;
-    const ly = owner.y + owner.vy * t - line.y;
+    const x0 = line.x + ax * t;
+    const y0 = line.y + ay * t;
+    const px = body.x + body.vx * t - x0;
+    const py = body.y + body.vy * t - y0;
+    const lx = owner.x + owner.vx * t - x0;
+    const ly = owner.y + owner.vy * t - y0;
     const s = Math.max(0, Math.min(1, (px * lx + py * ly) / (lx * lx + ly * ly)));
     const gap = Math.hypot(px - lx * s, py - ly * s) - body.r;
     if (gap <= CUT_TOLERANCE) return t;

@@ -1,6 +1,10 @@
+import { winChances } from '../ai/brain';
 import type { CollisionAudio } from '../audio/collision-audio';
+import { FORCE_STEP, Match } from '../game/match';
+import { loadRecord, pointsFor, saveRecord, withResult } from '../game/record';
 import type { Body, Contact, Point, Scene, WorldEvent } from '../physics/types';
 import { World } from '../physics/world';
+import { keepScreenOn } from '../pwa/wake-lock';
 import type { Camera } from '../render/camera';
 import { VECTOR_SCALE, vectorsVisible, type Handle, type ViewState } from '../render/context';
 import { Effects } from '../render/effects';
@@ -23,8 +27,23 @@ export interface SimulatorEvents {
   telemetry: undefined;
   settings: undefined;
   /** Restou uma única esfera */
-  gameOver: Body;
+  gameOver: GameResult;
+  stage: Stage;
+  /** A esfera de quem joga saiu; traz a colocação dela */
+  playerOut: number;
+  /** Aviso curto sobre o andamento da partida; vazio limpa o aviso */
+  announce: string;
   message: string;
+}
+
+/** `free` são os experimentos, que não têm disputa */
+export type Stage = 'free' | 'choosing' | 'countdown' | 'playing' | 'over';
+
+export interface GameResult {
+  winner: Body;
+  /** Colocação de quem joga, ou `null` se só assistiu */
+  place: number | null;
+  points: number;
 }
 
 const MAX_HISTORY = 24;
@@ -35,6 +54,15 @@ const MAX_JUMP_SECONDS = 120;
 
 /** Tempo em que o vencedor ainda se move antes de a partida congelar (s) */
 const VICTORY_LAP = 1.6;
+/** O golpe final passa em câmera lenta: por quanto tempo (s) e em que ritmo */
+const SLOW_MOTION = 0.45;
+const SLOW_RATE = 0.28;
+
+const COUNTDOWN_FROM = 3;
+/** Duração de cada número da contagem (s) */
+const COUNTDOWN_BEAT = 0.55;
+const CHANCES_INTERVAL_MS = 200;
+const SHAKE_FROM_IMPULSE = 4;
 
 export function contactLabel({ bodies }: Contact): string {
   const [first, second] = bodies.map((b) => `E${b.id + 1}`);
@@ -53,9 +81,22 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
   hover: Handle | null = null;
   presetKey: PresetKey | null;
   winner: Body | null = null;
+  stage: Stage = 'free';
+  match: Match | null = null;
+  record = loadRecord();
+  /** Chance de vitória de cada esfera, estimada pela rede neural */
+  chances = new Map<number, number>();
 
   /** Cena de partida, usada para reiniciar */
   initialScene: Scene;
+  private countdown = 0;
+  /** Onde o dedo ou o mouse está segurando, em pixels do canvas */
+  private heldAt: Point | null = null;
+  private heldAlong: Point | null = null;
+  private playerPlace: number | null = null;
+  private pointsAtStake = 0;
+  private lastChances = 0;
+  private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private wonAt: number | null = null;
   private resumeAfterDrag = false;
   private lastFrame: number | null = null;
@@ -73,6 +114,8 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     this.presetKey = settings.preset;
     this.initialScene = PRESETS[settings.preset].create();
     this.world = new World(this.initialScene);
+    if (this.world.linesRule) this.stage = 'choosing';
+    this.updateChances(true);
     this.applyAudioSettings();
   }
 
@@ -92,35 +135,148 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     const cameraMoving = this.camera.animate(dt);
     const effectsActive = this.effects.update(now, this.world.lines);
     const simulating = this.running && !this.drag;
+    if (this.countdown > 0 && !this.drag) this.tickCountdown(dt);
     if (simulating) {
-      this.advance(dt * this.settings.timeScale);
+      const slow = this.wonAt !== null && this.world.time - this.wonAt < SLOW_MOTION;
+      this.advance(dt * this.settings.timeScale * (slow ? SLOW_RATE : 1));
       if (this.wonAt !== null && this.world.time - this.wonAt > VICTORY_LAP) this.finish();
       this.refreshReadouts(false);
     }
 
     // Pausada e sem nada se mexendo, a tela não é redesenhada (economiza bateria).
+    const { openRadius, arenaRadius } = this.world;
+    this.camera.zoom = (openRadius / arenaRadius) ** 0.6;
+    if (this.stage === 'playing' && simulating) this.audio.tension(this.tension());
+
     if (simulating || cameraMoving || effectsActive || this.needsDraw) {
       this.needsDraw = false;
       this.renderer.draw(this, now);
     }
   }
 
+  // Partida ----------------------------------------------------------------
+
+  /** Começa a disputa com a esfera escolhida, ou `null` para só assistir. */
+  startMatch(player: number | null): void {
+    if (!this.world.linesRule) return;
+    this.prepareMatch(player);
+    this.countdown = COUNTDOWN_FROM * COUNTDOWN_BEAT;
+    this.setStage('countdown');
+    this.announceCount(COUNTDOWN_FROM);
+  }
+
+  /** Ponto da tela que atrai a esfera de quem joga; `null` solta. */
+  attract(p: Point | null): void {
+    this.heldAt = p;
+  }
+
+  /** O mesmo no teclado: uma direção mantida; (0, 0) solta. */
+  attractAlong(x: number, y: number): void {
+    this.heldAlong = x === 0 && y === 0 ? null : { x, y };
+  }
+
+  private updateTarget(): void {
+    const { match, playerBody: body } = this;
+    if (!match) return;
+    if (!body || this.wonAt !== null) match.target = null;
+    else if (this.heldAt) match.target = this.camera.toWorld(this.heldAt.x, this.heldAt.y);
+    else if (this.heldAlong) {
+      const { x, y } = this.heldAlong;
+      match.target = { x: body.x + x * 5, y: body.y + y * 5 };
+    } else match.target = null;
+  }
+
+  get playerBody(): Body | undefined {
+    const id = this.match?.player;
+    return id == null ? undefined : this.world.find(id);
+  }
+
+  private prepareMatch(player: number | null): void {
+    this.playerPlace = null;
+    this.updateChances(true);
+    const { level } = this.settings;
+    this.pointsAtStake = player === null ? 0 : pointsFor(this.chances.get(player) ?? 1, level);
+    this.match = new Match(this.world, player, level);
+  }
+
+  private tickCountdown(dt: number): void {
+    const before = Math.ceil(this.countdown / COUNTDOWN_BEAT);
+    this.countdown = Math.max(0, this.countdown - dt);
+    const count = Math.ceil(this.countdown / COUNTDOWN_BEAT);
+    if (count === before) return;
+    if (count > 0) {
+      this.announceCount(count);
+      return;
+    }
+    this.audio.countdown(0);
+    this.setRunning(true);
+    this.emit(
+      'announce',
+      this.match?.player == null ? '' : 'Segure o dedo na arena para atrair sua esfera',
+    );
+  }
+
+  private announceCount(count: number): void {
+    this.audio.countdown(count);
+    this.emit('announce', String(count));
+  }
+
+  private setStage(stage: Stage): void {
+    this.stage = stage;
+    this.emit('stage', stage);
+  }
+
+  /** De 0 a 1: sobe quando a arena fecha e quando restam poucas esferas. */
+  private tension(): number {
+    if (this.wonAt !== null) return 0;
+    const { bodies, wallSpeed } = this.world;
+    return (wallSpeed > 0 ? 0.5 : 0) + (bodies.length === 2 ? 0.5 : bodies.length === 3 ? 0.25 : 0);
+  }
+
+  private updateChances(force: boolean): void {
+    const now = performance.now();
+    if (!this.world.linesRule || (!force && now - this.lastChances < CHANCES_INTERVAL_MS)) return;
+    this.lastChances = now;
+    const fresh = winChances(this.world);
+    // Suaviza: a leitura muda a cada toque e ficaria piscando.
+    this.chances = new Map(
+      [...fresh].map(([id, chance]) => {
+        const shown = force ? chance : (this.chances.get(id) ?? chance);
+        return [id, shown + (chance - shown) * 0.35];
+      }),
+    );
+  }
+
   // Reprodução -------------------------------------------------------------
 
   setRunning(running: boolean): void {
+    if (running && this.world.linesRule) {
+      if (!this.match) this.prepareMatch(null);
+      if (this.stage !== 'over') this.setStage('playing');
+      this.countdown = 0;
+    }
     this.running = running;
+    if (!running) this.audio.pull(false);
+    keepScreenOn(running);
     this.invalidate();
     this.emit('running', running);
   }
 
   toggleRunning(): void {
+    if (this.stage === 'over') return;
     this.setRunning(!this.running);
   }
 
   stepOnce(): void {
-    this.setRunning(false);
+    this.pauseToInspect();
     this.advance(FIXED_STEP);
     this.refreshReadouts(true);
+  }
+
+  /** Pausa para examinar; se a partida nem começou, vira uma partida só para assistir. */
+  private pauseToInspect(): void {
+    if (this.stage === 'choosing' || this.stage === 'countdown') this.setRunning(true);
+    this.setRunning(false);
   }
 
   jumpToNextContact(): void {
@@ -133,10 +289,10 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
       this.emit('message', 'Próximo POC muito distante (>120 s). Aumente as velocidades.');
       return;
     }
-    this.setRunning(false);
+    this.pauseToInspect();
     // Cortes no caminho são aplicados normalmente; só para quando a colisão acontecer.
     this.world.step(next.t + 1e-9, (event) => {
-      this.record(event);
+      this.handle(event);
       if (event.type === 'contact') return 'stop';
     });
     this.pushTrails();
@@ -150,6 +306,7 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     this.presetKey = key;
     this.updateSettings({ preset: key });
     this.loadScene(PRESETS[key].create());
+    if (!this.world.linesRule) this.setRunning(true);
   }
 
   loadRandom(): void {
@@ -159,13 +316,15 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
       this.presetKey = null;
       this.loadScene(randomScene(this.initialScene));
     }
-    this.emit('message', 'Novo sorteio');
+    if (!this.world.linesRule) this.emit('message', 'Novo sorteio');
   }
 
   /** Volta ao início do cenário atual, inclusive quando ele foi sorteado. */
   restart(): void {
+    const player = this.match?.player;
     this.loadScene(this.initialScene);
-    this.emit('message', 'Simulação reiniciada');
+    if (player !== undefined) this.startMatch(player);
+    else this.emit('message', 'Simulação reiniciada');
   }
 
   clearMarks(): void {
@@ -272,39 +431,78 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     this.world.load(scene);
     this.winner = null;
     this.wonAt = null;
+    this.match = null;
+    this.countdown = 0;
+    this.heldAt = null;
+    this.heldAlong = null;
     this.clearMarks();
+    if (scene.linesRule) this.setRunning(false);
+    this.updateChances(true);
+    this.emit('announce', '');
     this.emit('scene', undefined);
+    this.setStage(scene.linesRule ? 'choosing' : 'free');
     this.refreshReadouts(true);
   }
 
   private advance(dt: number): void {
-    const { pauseOnPoc, pauseOnlySpheres } = this.settings;
-    this.world.step(dt, (event) => {
-      this.record(event);
-      if (!this.running || !pauseOnPoc || event.type !== 'contact') return;
-      if (pauseOnlySpheres && event.contact.kind !== 'spheres') return;
-      this.setRunning(false);
-      this.emit('message', `Pausado no POC: ${contactLabel(event.contact)}`);
-      return 'stop';
-    });
+    // Com forças atuando, o movimento só é reto por um instante: o quadro é dividido em passos.
+    const steps = this.match && this.wonAt === null ? Math.ceil(dt / FORCE_STEP - 1e-9) : 1;
+    let stopped = false;
+    const { shielded } = this.world;
+    this.updateTarget();
+    for (let i = 0; i < steps && !stopped; i++) {
+      if (this.wonAt === null) this.match?.update(dt / steps);
+      this.world.step(dt / steps, (event) => {
+        this.handle(event);
+        stopped = this.shouldStopAt(event);
+        return stopped ? 'stop' : undefined;
+      });
+    }
+    const pull = this.match?.player == null ? undefined : this.match.pulls.get(this.match.player);
+    this.audio.pull(pull !== undefined && this.running && this.wonAt === null);
+    if (shielded && !this.world.shielded)
+      this.emit('announce', 'Valendo! Corte as linhas dos rivais');
     this.pushTrails();
     if (!this.running) this.refreshReadouts(true);
   }
 
-  private record(event: WorldEvent): void {
+  private shouldStopAt(event: WorldEvent): boolean {
+    const { pauseOnPoc, pauseOnlySpheres } = this.settings;
+    if (!this.running || !pauseOnPoc || event.type !== 'contact') return false;
+    if (pauseOnlySpheres && event.contact.kind !== 'spheres') return false;
+    this.setRunning(false);
+    this.emit('message', `Pausado no POC: ${contactLabel(event.contact)}`);
+    return true;
+  }
+
+  private handle(event: WorldEvent): void {
     this.effects.add(event, performance.now());
     if (event.type === 'contact') {
       this.recordContact(event.contact);
     } else if (event.type === 'cut') {
       const { line, at, ownerCenter } = event;
       const length = Math.hypot(ownerCenter.x - line.x, ownerCenter.y - line.y);
-      this.audio.cut(length, at.x / this.world.arenaRadius);
+      this.match?.rewardCut(event.by);
+      this.audio.cut(length, this.effects.comboOf(event.by), at.x / this.world.arenaRadius);
+    } else if (event.type === 'closing') {
+      this.audio.alarm();
+      this.emit('announce', 'A arena está fechando');
     } else {
+      const place = this.world.bodies.length + 1;
+      if (event.body.id === this.match?.player) {
+        this.playerPlace = place;
+        this.audio.defeat();
+        navigator.vibrate?.([60, 40, 120]);
+        this.emit('playerOut', place);
+      }
+      if (place === 3) this.emit('announce', 'Duelo final');
+      if (!this.calm.matches) this.camera.shake(5);
       this.trails.delete(event.body.id);
       this.audio.eliminated(event.body.x / this.world.arenaRadius);
       const [last, ...others] = this.world.bodies;
       if (last && others.length === 0) {
         this.winner = last;
+        if (last.id === this.match?.player) this.playerPlace = 1;
         this.wonAt = this.world.time;
         this.audio.victory();
       }
@@ -315,7 +513,15 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     this.wonAt = null;
     this.contactsChanged = false;
     this.setRunning(false);
-    if (this.winner) this.emit('gameOver', this.winner);
+    if (!this.winner) return;
+    const place = this.playerPlace;
+    const points = place === 1 ? this.pointsAtStake : 0;
+    if (place !== null) {
+      this.record = withResult(this.record, place === 1, points);
+      saveRecord(this.record);
+    }
+    this.setStage('over');
+    this.emit('gameOver', { winner: this.winner, place, points });
   }
 
   private recordContact(contact: Contact): void {
@@ -325,6 +531,10 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     this.contactsChanged = true;
 
     for (const { id, center } of contact.bodies) this.pushTrail(id, center);
+    const force = contact.impulse - SHAKE_FROM_IMPULSE;
+    if (contact.kind === 'spheres' && force > 0 && !this.calm.matches) {
+      this.camera.shake(Math.min(4, force * 0.8));
+    }
     const radii = contact.bodies.map(({ id }) => this.world.find(id)?.r ?? Infinity);
     this.audio.contact(contact, Math.min(...radii), contact.x / this.world.arenaRadius);
   }
@@ -334,6 +544,7 @@ export class Simulator extends Emitter<SimulatorEvents> implements ViewState {
     const now = performance.now();
     if (!force && now - this.lastTelemetry < TELEMETRY_INTERVAL_MS) return;
     this.lastTelemetry = now;
+    if (this.running) this.updateChances(false);
     this.invalidate();
     this.emit('telemetry', undefined);
     if (this.contactsChanged) {

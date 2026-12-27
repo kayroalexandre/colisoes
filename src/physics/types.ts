@@ -34,6 +34,18 @@ export interface Scene {
   material: Material;
   /** Ativa a regra das linhas: ganhar na parede, perder no corte e sumir sem nenhuma */
   linesRule: boolean;
+  /** Quando presente, a parede avança para dentro até o raio mínimo */
+  closing?: Closing;
+  /** Até este instante as linhas não podem ser cortadas (s) */
+  shieldUntil?: number;
+}
+
+export interface Closing {
+  /** Instante em que a parede começa a andar (s) */
+  after: number;
+  /** Rapidez da parede (m/s) */
+  speed: number;
+  minRadius: number;
 }
 
 /** Linha presa à parede em (`x`, `y`) e, na outra ponta, ao centro da esfera dona. */
@@ -94,4 +106,5 @@ export interface Contact extends Point {
 export type WorldEvent =
   | { type: 'contact'; contact: Contact }
   | { type: 'cut'; line: Line; by: number; at: Point; ownerCenter: Point }
-  | { type: 'eliminated'; body: Body };
+  | { type: 'eliminated'; body: Body }
+  | { type: 'closing' };

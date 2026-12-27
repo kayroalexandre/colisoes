@@ -4,7 +4,6 @@ import type { Contact, ContactBody } from '../physics/types';
 import { bodyColor } from '../render/palette';
 import { byId, onClick, setText } from './dom';
 import { contactToText, impactStyle } from './poc-text';
-import { hideDragHint } from './drag-hint';
 import { showToast } from './toast';
 
 function breakdownHtml(body: ContactBody): string {
@@ -71,7 +70,6 @@ export function mountPocPanel(sim: Simulator): void {
   sim.on('pausedAtContact', (poc) => {
     const impulse = `|J| = ${poc.impulse.toFixed(2)} N·s`;
     setText('pocLiveChipText', `POC · ${contactLabel(poc)} · ${impulse}`);
-    hideDragHint();
     setChipVisible(true);
   });
 

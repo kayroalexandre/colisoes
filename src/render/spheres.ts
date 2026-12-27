@@ -5,6 +5,7 @@ import { bodyColor } from './palette';
 
 export function drawSpheres(rc: RenderContext): void {
   for (const body of rc.world.bodies) drawSphere(rc, body);
+  drawPlayerRing(rc);
 
   for (const body of rc.world.bodies) {
     const active = rc.hover?.id === body.id || rc.drag?.id === body.id;
@@ -20,6 +21,27 @@ export function drawSpheres(rc: RenderContext): void {
       startFade: true,
     });
   }
+}
+
+/** Destaca a esfera de quem joga; o anel se completa conforme o fôlego volta. */
+function drawPlayerRing({ ctx, camera, world, match }: RenderContext): void {
+  const body = match?.player == null ? undefined : world.find(match.player);
+  if (!match || !body) return;
+  const stamina = match.stamina.get(body.id) ?? 0;
+  const p = camera.toScreen(body.x, body.y);
+  const r = Math.max(4.5, body.r * camera.scale) + 6;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + stamina * Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawSphere({ ctx, camera, world, hover, drag }: RenderContext, body: Body) {

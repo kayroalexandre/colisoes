@@ -27,7 +27,28 @@ const STRING_MODES: readonly Mode[] = [
   [3, 0.18, 0.13],
 ];
 
-const MAX_VOICES = 24;
+const MAX_VOICES = 32;
+
+/** Escala pentatônica maior: qualquer combinação de notas dela soa bem */
+const PENTATONIC = [0, 2, 4, 7, 9];
+const ROOT = 196;
+
+/** Nota de número `step` da escala, subindo quantas oitavas forem precisas. */
+export function scaleNote(step: number): number {
+  const degree = PENTATONIC[((step % 5) + 5) % 5] ?? 0;
+  return ROOT * 2 ** (Math.floor(step / 5) + degree / 12);
+}
+
+/** Leva uma frequência à nota mais próxima da escala, para as batidas formarem música. */
+export function tune(frequency: number): number {
+  const near = Math.round(Math.log2(frequency / ROOT) * 5);
+  let best = scaleNote(near);
+  for (const step of [near - 1, near + 1]) {
+    const note = scaleNote(step);
+    if (Math.abs(Math.log2(note / frequency)) < Math.abs(Math.log2(best / frequency))) best = note;
+  }
+  return best;
+}
 
 interface Output {
   ctx: AudioContext;
@@ -35,6 +56,8 @@ interface Output {
   /** Entrada comum das vozes, já ligada ao ambiente e ao limitador */
   bus: GainNode;
   noise: AudioBuffer;
+  /** Volume do zumbido contínuo da atração */
+  hum: GainNode;
 }
 
 /** O ouvido percebe volume em escala logarítmica; o quadrado aproxima isso. */
@@ -47,6 +70,12 @@ export class CollisionAudio {
   private volume = 0.75;
   private output: Output | null = null;
   private voices = 0;
+  private nextBeat = 0;
+
+  /** O som já está liberado e tocando? */
+  get running(): boolean {
+    return this.output?.ctx.state === 'running';
+  }
 
   /** Libera o áudio. Navegadores exigem que isto venha de um gesto do usuário. */
   async unlock(): Promise<void> {
@@ -71,18 +100,52 @@ export class CollisionAudio {
     // Quanto mais de raspão, mais atrito e menos batida.
     const scrape = Math.min(1, angleDeg / 90);
     if (kind === 'wall') {
-      this.strike(WALL_MODES, 62 / radius, level * 0.5, brightness * 0.5, pan);
+      this.strike(WALL_MODES, tune(56 / radius), level * 0.5, brightness * 0.5, pan);
       this.tick(level * 0.12 * (1 + scrape), brightness * 0.8, 0.03 + scrape * 0.05, pan);
     } else {
-      this.strike(SPHERE_MODES, 330 / radius, level * 0.34, brightness * 1.6, pan);
+      this.strike(SPHERE_MODES, tune(300 / radius), level * 0.34, brightness * 1.6, pan);
       this.tick(level * 0.2, brightness * 1.6, 0.012, pan);
     }
   }
 
-  /** Linha cortada: como numa corda real, a mais curta soa mais aguda. */
-  cut(length: number, pan: number): void {
-    const frequency = Math.min(1500, 1700 / Math.max(1, length));
-    this.strike(STRING_MODES, frequency, 0.13, 5000, pan);
+  /** Linha cortada: a curta soa mais aguda, e cortes seguidos sobem a escala. */
+  cut(length: number, combo: number, pan: number): void {
+    const step = Math.min(18, 9 - Math.min(5, Math.round(length / 2)) + combo);
+    this.strike(STRING_MODES, scaleNote(step), 0.15, 5200, pan);
+  }
+
+  /** Número da contagem; zero é a largada. */
+  countdown(count: number): void {
+    this.strike(STRING_MODES, scaleNote(count > 0 ? 5 : 10), 0.3, 4200, 0);
+  }
+
+  /** Zumbido grave enquanto a esfera de quem joga é atraída. */
+  pull(on: boolean): void {
+    const { output } = this;
+    if (!output) return;
+    output.hum.gain.setTargetAtTime(on && this.enabled ? 0.09 : 0, output.ctx.currentTime, 0.06);
+  }
+
+  /** A parede começou a avançar. */
+  alarm(): void {
+    [7, 5, 7, 5].forEach((step, i) => {
+      this.strike(STRING_MODES, scaleNote(step), 0.26, 2600, 0, i * 0.17);
+    });
+  }
+
+  /** Batimento grave que acelera com a tensão (0 a 1). Chame a cada quadro. */
+  tension(level: number): void {
+    if (level <= 0 || !this.running) return;
+    const now = this.output?.ctx.currentTime ?? 0;
+    if (now < this.nextBeat) return;
+    this.nextBeat = now + 0.95 - level * 0.45;
+    this.strike(WALL_MODES, 78, 0.16 + level * 0.24, 420, 0, 0, 42);
+  }
+
+  defeat(): void {
+    [4, 2, 0].forEach((step, i) => {
+      this.strike(STRING_MODES, scaleNote(step), 0.3, 1900, 0, i * 0.14);
+    });
   }
 
   eliminated(pan: number): void {
@@ -91,8 +154,8 @@ export class CollisionAudio {
   }
 
   victory(): void {
-    [392, 493.9, 587.3, 784].forEach((frequency, i) => {
-      this.strike(STRING_MODES, frequency, 0.24, 4500, 0, i * 0.09);
+    [5, 7, 8, 10, 12, 15].forEach((step, i) => {
+      this.strike(STRING_MODES, scaleNote(step), 0.24, 4500, 0, i * 0.09);
     });
   }
 
@@ -162,6 +225,10 @@ export class CollisionAudio {
   }
 
   private createOutput(): Output {
+    // No iPhone, faz o som sair mesmo com a chave lateral no silencioso, como num vídeo.
+    const { audioSession } = navigator as { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = 'playback';
+
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     const master = ctx.createGain();
     master.gain.value = volumeToGain(this.volume);
@@ -191,6 +258,19 @@ export class CollisionAudio {
     const bus = ctx.createGain();
     bus.connect(limiter);
     bus.connect(room).connect(wet).connect(limiter);
-    return { ctx, master, bus, noise };
+    const hum = ctx.createGain();
+    hum.gain.value = 0;
+    const humFilter = ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.value = 520;
+    for (const frequency of [ROOT / 2, ROOT / 2 + 1.7, ROOT * 0.75]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = frequency;
+      osc.connect(humFilter);
+      osc.start();
+    }
+    humFilter.connect(hum).connect(limiter);
+    return { ctx, master, bus, noise, hum };
   }
 }

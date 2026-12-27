@@ -1,10 +1,13 @@
 import type { Body, Contact, Line, Point, WorldEvent } from '../physics/types';
-import type { RenderContext } from './context';
+import { FONT_SANS, type RenderContext } from './context';
 import { bodyColor } from './palette';
 
 export const SEVER_MS = 420;
 const MARK_MS = 1400;
 const FAREWELL_MS = 700;
+const COMBO_MS = 900;
+/** Cortes da mesma esfera com intervalo menor que este formam um combo */
+const COMBO_GAP_MS = 700;
 
 interface Severed {
   owner: number;
@@ -24,11 +27,19 @@ interface Farewell {
   bornAt: number;
 }
 
+interface Combo {
+  by: number;
+  count: number;
+  at: Point;
+  bornAt: number;
+}
+
 /** Efeitos decorativos. Apenas mostram o que a física calculou, sem interferir nela. */
 export class Effects {
   marks: Mark[] = [];
   severed: Severed[] = [];
   farewells: Farewell[] = [];
+  combos: Combo[] = [];
   lineBornAt = new Map<number, number>();
 
   add(event: WorldEvent, now: number): void {
@@ -43,17 +54,31 @@ export class Effects {
         ownerCenter,
         bornAt: now,
       });
-    } else {
+      this.addToCombo(event.by, at, now);
+    } else if (event.type === 'eliminated') {
       this.farewells.push({ body: { ...event.body }, bornAt: now });
     }
   }
 
+  /** Quantos cortes seguidos a esfera acumula agora */
+  comboOf(id: number): number {
+    return this.combos.find((c) => c.by === id)?.count ?? 0;
+  }
+
+  private addToCombo(by: number, at: Point, now: number): void {
+    const last = this.combos.find((c) => c.by === by);
+    const count = last && now - last.bornAt < COMBO_GAP_MS ? last.count + 1 : 1;
+    this.combos = [...this.combos.filter((c) => c !== last), { by, count, at, bornAt: now }];
+  }
+
   /** Descarta o que já terminou. Retorna `true` enquanto houver algo a animar. */
   update(now: number, lines: Line[]): boolean {
-    const wasActive = this.marks.length + this.severed.length + this.farewells.length > 0;
+    const wasActive =
+      this.marks.length + this.severed.length + this.farewells.length + this.combos.length > 0;
     this.marks = this.marks.filter((m) => now - m.bornAt < MARK_MS);
     this.severed = this.severed.filter((s) => now - s.bornAt < SEVER_MS);
     this.farewells = this.farewells.filter((f) => now - f.bornAt < FAREWELL_MS);
+    this.combos = this.combos.filter((c) => now - c.bornAt < COMBO_MS);
     this.lineBornAt = new Map(lines.map((l) => [l.id, this.lineBornAt.get(l.id) ?? now]));
     return wasActive;
   }
@@ -62,6 +87,7 @@ export class Effects {
     this.marks = [];
     this.severed = [];
     this.farewells = [];
+    this.combos = [];
     this.lineBornAt.clear();
   }
 }
@@ -122,6 +148,23 @@ export function drawFarewells({ ctx, camera, effects, now }: RenderContext): voi
     ctx.beginPath();
     ctx.arc(p.x, p.y, r * (1 + eased * 1.8), 0, Math.PI * 2);
     ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Contagem de cortes seguidos, subindo a partir do último corte. */
+export function drawCombos({ ctx, camera, effects, now }: RenderContext): void {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const { by, count, at, bornAt } of effects.combos) {
+    if (count < 3) continue;
+    const t = Math.min(1, (now - bornAt) / COMBO_MS);
+    const p = camera.toScreen(at.x, at.y);
+    const size = Math.min(34, 15 + count * 1.1) * (1 + 0.35 * (1 - Math.min(1, t * 6)));
+    ctx.font = `800 ${size.toFixed(1)}px ${FONT_SANS}`;
+    ctx.fillStyle = `rgba(${bodyColor(by).light}, ${(1 - t ** 3).toFixed(3)})`;
+    ctx.fillText(`×${count}`, p.x, p.y - 22 - t * 18);
   }
   ctx.restore();
 }

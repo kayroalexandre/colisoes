@@ -10,9 +10,10 @@ import { Renderer } from './render/renderer';
 import { mountBodiesPanel } from './ui/bodies-panel';
 import { mountConfigPanel } from './ui/config-panel';
 import { ControlsMenu } from './ui/controls-menu';
+import { mountAnnouncer } from './ui/announcer';
 import { byId } from './ui/dom';
-import { mountDragHint } from './ui/drag-hint';
 import { Layout } from './ui/layout';
+import { mountMatchCards } from './ui/match-cards';
 import { mountPocPanel } from './ui/poc-panel';
 import { mountPointer } from './ui/pointer';
 import { mountPresetsPanel } from './ui/presets-panel';
@@ -36,16 +37,22 @@ function start(): void {
   mountTelemetryPanel(sim);
   mountPocPanel(sim);
   mountScoreboard(sim);
+  mountMatchCards(sim);
+  mountAnnouncer(sim);
   mountGlass();
   mountConfigPanel(sim);
   mountPointer(canvas, sim);
   mountShortcuts(sim, menu, layout);
-  mountDragHint();
   mountPwa();
   sim.on('message', showToast);
 
-  // O som só pode começar num gesto, e o sistema pode suspendê-lo depois (ligação,
-  // troca de app). Por isso todo gesto tenta religar, o que não custa nada se já toca.
+  // Tenta ligar o som sozinho: apps instalados e sites muito usados costumam ter permissão.
+  // Nos demais, o navegador exige um gesto, e escolher a esfera já serve. O sistema também
+  // pode suspender o som depois (ligação, troca de app), por isso todo gesto tenta religar.
+  void audio.unlock();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void audio.unlock();
+  });
   for (const gesture of ['pointerdown', 'pointerup', 'keydown']) {
     window.addEventListener(gesture, () => void audio.unlock(), { capture: true });
   }
@@ -56,7 +63,7 @@ function start(): void {
     sim.invalidate();
   });
 
-  sim.setRunning(true);
+  if (sim.stage === 'free') sim.setRunning(true);
   const loop = (timestamp: number) => {
     try {
       sim.frame(timestamp);

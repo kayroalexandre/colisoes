@@ -1,9 +1,10 @@
 import { drawArena } from './arena';
 import type { Camera } from './camera';
 import { get2d, type ViewState } from './context';
-import { drawFarewells, drawMarks } from './effects';
+import { drawCombos, drawFarewells, drawMarks } from './effects';
 import { drawLines } from './lines';
 import { drawAimLine, drawPocOverlay } from './poc-overlay';
+import { drawPulls } from './pulls';
 import { drawSpheres } from './spheres';
 import { drawTrails } from './trails';
 
@@ -40,6 +41,8 @@ export class Renderer {
     drawAimLine(rc);
     drawPocOverlay(rc);
     drawFarewells(rc);
+    drawPulls(rc);
     drawSpheres(rc);
+    drawCombos(rc);
   }
 }

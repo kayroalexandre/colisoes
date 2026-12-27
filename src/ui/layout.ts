@@ -32,6 +32,7 @@ export class Layout {
     const observer = new ResizeObserver(() => this.fit());
     observer.observe(this.stage);
     observer.observe(this.topBar);
+    observer.observe(byId('pickCard')); // aparece, some e muda de altura
     this.fit();
   }
 
@@ -60,6 +61,14 @@ export class Layout {
     });
   }
 
+  /** Faixa de baixo ocupada pelo placar ou, no celular em pé, pelo cartão de escolha. */
+  private get bottomInset(): number {
+    if (!this.sim.world.linesRule) return 24;
+    const card = byId('pickCard');
+    const cardIsBelow = innerHeight >= innerWidth;
+    return this.sim.stage === 'choosing' && cardIsBelow ? card.offsetHeight + 20 : 88;
+  }
+
   /** Recalcula a escala da arena e desloca o HUD para a área não coberta pelo painel. */
   fit(): void {
     const { width, height } = this.stage.getBoundingClientRect();
@@ -73,11 +82,10 @@ export class Layout {
         height,
         dpr: Math.min(window.devicePixelRatio || 1, 3),
         topInset: Math.max(54, Math.min(120, topHeight + 6)),
-        // Reserva a faixa do placar, que só existe no jogo das linhas.
-        bottomInset: this.sim.world.linesRule ? 76 : 24,
+        bottomInset: this.bottomInset,
         rightReserve: reserve,
       },
-      this.sim.world.arenaRadius,
+      this.sim.world.openRadius,
     );
     this.renderer.resize();
 
@@ -86,7 +94,8 @@ export class Layout {
     this.toggle.classList.toggle('lg:hidden', reserve > 0);
     const center = reserve > 0 ? `calc(50% - ${reserve * 0.5}px)` : '50%';
     byId('pocLiveChip').style.left = center;
-    for (const id of ['dragHint', 'scoreboard', 'resultCard']) byId(id).style.left = center;
+    for (const id of ['announcer', 'scoreboard', 'resultCard', 'playerOut'])
+      byId(id).style.left = center;
 
     // Redesenha já: mudar o tamanho apaga o canvas e esperar o quadro causaria um pisco.
     this.renderer.draw(this.sim, performance.now());
