@@ -178,6 +178,15 @@ function report(name: string, games: Game[]): void {
   );
 }
 
+function save(brain: Brain): Brain {
+  const rounded = brain.map((l) => ({
+    weights: l.weights.map((r) => r.map((w) => Number(w.toFixed(4)))),
+    bias: l.bias.map((b) => Number(b.toFixed(4))),
+  }));
+  writeFileSync('src/ai/weights.json', `${JSON.stringify(rounded)}\n`);
+  return rounded;
+}
+
 async function main(): Promise<void> {
   const size = Number(process.argv[2] ?? 4000);
   let brain = newBrain();
@@ -199,12 +208,10 @@ async function main(): Promise<void> {
       `rodada ${i + 1}: ${learn.length} situações, erro ${loss(brain, check).toFixed(3)} (no palpite ${chance.toFixed(3)})`,
     );
     console.timeEnd(`rodada ${i + 1}`);
+    save(brain); // se o treino for interrompido, a rodada concluída não se perde
   }
-  const rounded = brain.map((l) => ({
-    weights: l.weights.map((r) => r.map((w) => Number(w.toFixed(4)))),
-    bias: l.bias.map((b) => Number(b.toFixed(4))),
-  }));
-  writeFileSync('src/ai/weights.json', `${JSON.stringify(rounded)}\n`);
+  const rounded = save(brain);
+  console.log('pesos finais gravados');
 
   const games = Math.min(240, size);
   const against = async (level: Role, rival: Role) =>

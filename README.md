@@ -1,7 +1,7 @@
 # Colisões
 
-Seis esferas colidem dentro de um círculo. Cada toque na parede prende **6 linhas** na esfera; se
-outra esfera encosta numa linha, ela é cortada. Quem perde todas as linhas some, e a última vence.
+Seis esferas colidem dentro de um círculo. Todas saem com **6 linhas** presas à parede e ganham mais
+6 a cada toque nela; se outra esfera encosta numa linha, ela é cortada. Quem perde todas as linhas some, e a última vence.
 
 **Como se joga:** escolha uma esfera e segure o dedo (ou o mouse, ou as setas) na arena para
 atraí-la. A atração é fraca, como uma gravidade: curva, freia ou apressa aos poucos, e a inércia
@@ -54,7 +54,7 @@ Na primeira vez, os testes de navegador precisam de `npx playwright install chro
 
 ## A inteligência artificial
 
-Uma rede neural pequena (14 entradas, camadas de 24 e 12 neurônios, 1 saída) estima a chance de cada
+Uma rede neural pequena (13 entradas, camadas de 24 e 12 neurônios, 1 saída) estima a chance de cada
 esfera vencer, olhando linhas, posição, velocidade e ameaças. Ela tem dois usos:
 
 - **Placar:** a porcentagem de cada esfera durante a partida.

@@ -86,6 +86,9 @@ export class World implements Scene {
     this.lastWallTouch.clear();
     this.closingStarted = false;
     this.separate();
+    // Direitos iguais: todas já saem com as linhas de um toque, no ponto mais próximo da parede.
+    // Assim, ficar sem linhas significa sempre ter perdido.
+    if (this.linesRule) for (const b of this.bodies) this.addLines(b, { nx: b.x, ny: b.y });
     this.resetBaseline();
   }
 
@@ -396,7 +399,7 @@ export class World implements Scene {
     return this.arenaRadius - r - closest > LIFT_OFF;
   }
 
-  private addLines(owner: Body, { nx, ny }: Point & { nx: number; ny: number }): void {
+  private addLines(owner: Body, { nx, ny }: Pick<Contact, 'nx' | 'ny'>): void {
     const center = Math.atan2(ny, nx);
     for (let i = 0; i < LINES_PER_TOUCH; i++) {
       const angle = center + (i - (LINES_PER_TOUCH - 1) / 2) * LINE_SPREAD;

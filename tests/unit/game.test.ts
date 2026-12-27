@@ -99,7 +99,7 @@ describe('inteligência artificial', () => {
 
   it('o piloto difícil vence muito mais que o acaso contra pilotos fáceis', () => {
     let wins = 0;
-    const games = 24;
+    const games = 48;
     for (let game = 0; game < games; game++) {
       const world = new World(PRESETS.survival.create());
       const match = new Match(world, null, (id) => (id === 0 ? 'hard' : 'easy'));
@@ -111,8 +111,8 @@ describe('inteligência artificial', () => {
       }
       if (world.bodies.length === 1 && world.bodies[0]!.id === 0) wins++;
     }
-    // Pelo acaso seriam 4 de 24; chegar a 11 por sorte tem chance menor que 1 em 1000.
-    expect(wins).toBeGreaterThan(10);
+    // Pelo acaso seriam 8 de 48; chegar a 17 por sorte tem chance menor que 1 em 1000.
+    expect(wins).toBeGreaterThan(16);
   }, 60_000);
 
   it('os níveis ficam cada vez mais atentos', () => {

@@ -3,7 +3,7 @@ import { timeToWall } from '../physics/ccd';
 import type { Body, Line, Point } from '../physics/types';
 import type { World } from '../physics/world';
 
-export const FEATURE_COUNT = 14;
+export const FEATURE_COUNT = 13;
 
 const cross = (o: Point, a: Point, b: Point) =>
   (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -54,11 +54,10 @@ export function describeBodies(world: World): number[][] {
       Math.hypot(b.vx, b.vy) / 5 - 0.8,
       Math.log1p(count) / 2 - 1,
       count / total,
-      count === 0 ? 1 : 0,
       Math.min(1, incoming / Math.max(1, count)),
       Math.log1p(incoming) / 2,
       Math.log1p(outgoing) / 2,
-      count > 0 ? lengths / count / arenaRadius : 0,
+      lengths / Math.max(1, count) / arenaRadius,
       distance / arenaRadius,
       outward / 5,
       (wallTime[i] ?? 0) / 3,

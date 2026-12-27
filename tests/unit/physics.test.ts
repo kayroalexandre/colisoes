@@ -223,11 +223,12 @@ describe('mundo', () => {
 describe('regra das linhas', () => {
   it('cada toque na parede prende 6 linhas da própria esfera', () => {
     const world = new World(scene([body({ vx: 5 })], { linesRule: true }));
+    expect(world.lineCount(0)).toBe(6); // as da largada
     world.step(1, ignore);
-    expect(world.lineCount(0)).toBe(6);
+    expect(world.lineCount(0)).toBe(12);
     for (const line of world.lines) expect(Math.hypot(line.x, line.y)).toBeCloseTo(5, 12);
     world.step(2, ignore);
-    expect(world.lineCount(0)).toBe(12);
+    expect(world.lineCount(0)).toBe(18);
   });
 
   it('outra esfera corta as linhas, a dona some ao ficar sem nenhuma, e o corte não desvia ninguém', () => {
@@ -235,10 +236,10 @@ describe('regra das linhas', () => {
       scene([body({ id: 0, x: 4, vx: 2 }), body({ id: 1, x: 1, y: 4 })], { linesRule: true }),
     );
     world.step(2.8, ignore);
-    expect(world.lineCount(0)).toBe(LINES_PER_TOUCH);
+    expect(world.lineCount(0)).toBe(2 * LINES_PER_TOUCH);
     world.setVelocity(1, 0, -5);
     const events = collect(world, 1.5);
-    expect(events.filter((e) => e.type === 'cut')).toHaveLength(LINES_PER_TOUCH);
+    expect(events.filter((e) => e.type === 'cut')).toHaveLength(2 * LINES_PER_TOUCH);
     expect(events.at(-1)?.type).toBe('eliminated');
     expect(world.bodies.map((b) => b.id)).toEqual([1]);
     expect(world.bodies[0]).toMatchObject({ x: 1, vx: 0, vy: -5 });
@@ -277,12 +278,23 @@ describe('regra das linhas', () => {
     expect(effectiveRestitution(0.8, 2)).toBeCloseTo(0.8, 12);
   });
 
-  it('quem ainda não tocou a parede não é eliminado', () => {
+  it('direitos iguais: todas saem com 6 linhas, e ninguém segue em jogo sem nenhuma', () => {
+    for (let game = 0; game < 40; game++) {
+      const world = new World(PRESETS.survival.create());
+      for (const b of world.bodies) expect(world.lineCount(b.id)).toBe(LINES_PER_TOUCH);
+      while (world.bodies.length > 1 && world.time < 90) {
+        world.step(0.05, ignore);
+        for (const b of world.bodies) expect(world.lineCount(b.id)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('quem nunca toca a parede também pode perder', () => {
     const world = new World(
-      scene([body({ id: 0 }), body({ id: 1, x: 2, vy: 1 })], { linesRule: true }),
+      scene([body({ id: 0 }), body({ id: 1, x: 3.5, y: 4 * -0.6, vy: 2 })], { linesRule: true }),
     );
-    world.step(1, ignore);
-    expect(world.bodies).toHaveLength(2);
+    const events = collect(world, 3);
+    expect(events.some((e) => e.type === 'eliminated' && e.body.id === 0)).toBe(true);
   });
 
   it('partidas terminam com um vencedor, sem favorecer nenhuma esfera', () => {
